@@ -1,0 +1,91 @@
+{{define "actions"}}
+{{$d := .Data}}
+{{$base := collURL $.CurrentConn $.CurrentDB $.CurrentColl}}
+<div class="flex flex-wrap gap-2">
+  <a class="btn btn-ghost" href="{{$base}}"><span class="rotate-180">{{template "icon" "chevron-right"}}</span>Back to documents</a>
+  {{if and (not $d.New) (not $d.IsView)}}
+  {{if can $.User "insert" $.CurrentConn $.CurrentDB $.CurrentColl}}
+  <a class="btn btn-secondary" href="{{$base}}/new?clone={{$d.Doc.ID}}">{{template "icon" "copy"}}Clone</a>
+  {{end}}
+  {{if can $.User "remove" $.CurrentConn $.CurrentDB $.CurrentColl}}
+  <form method="post" action="{{$base}}/d/{{$d.Doc.ID}}/delete" data-confirm="Delete this document? This cannot be undone." data-confirm-danger>
+    <button type="submit" class="btn btn-danger">{{template "icon" "trash"}}Delete</button>
+  </form>
+  {{end}}
+  {{end}}
+</div>
+{{end}}
+
+{{define "content"}}
+{{$d := .Data}}
+{{$base := collURL $.CurrentConn $.CurrentDB $.CurrentColl}}
+{{$canEdit := and (not $d.IsView) (can $.User "update" $.CurrentConn $.CurrentDB $.CurrentColl)}}
+{{if $d.New}}{{$canEdit = true}}{{end}}
+{{template "collTabs" (dict "Conn" $.CurrentConn "DB" $.CurrentDB "Coll" $.CurrentColl "Active" "documents" "IsView" $d.IsView "User" $.User)}}
+
+<div class="grid gap-4 md:gap-6">
+  <div class="card card-body flex flex-wrap items-center gap-4">
+    <span class="stat-icon bg-accent-soft text-accent">{{if $d.New}}{{template "icon" (dict "Name" "plus" "Class" "size-5")}}{{else}}{{template "icon" (dict "Name" "braces" "Class" "size-5")}}{{end}}</span>
+    <div class="min-w-0 flex-1">
+      {{if $d.New}}
+      <h2 class="text-base font-semibold tracking-tight">{{if $d.CloneOf}}Clone document{{else}}Insert documents{{end}}</h2>
+      {{if $d.CloneOf}}
+      <p class="mt-0.5 text-sm text-muted">Copy of <span class="code">{{$d.CloneOf}}</span> without its <span class="code">_id</span> — a new one is generated on insert.</p>
+      {{else}}
+      <p class="mt-0.5 text-sm text-muted">Into <span class="font-mono">{{$.CurrentDB}}.{{$.CurrentColl}}</span></p>
+      {{end}}
+      {{else}}
+      <p class="section-label">Document _id</p>
+      <div class="mt-1 flex min-w-0 items-center gap-2">
+        <h2 class="code min-w-0 truncate text-base font-medium" title="{{$d.Doc.IDText}}">{{$d.Doc.IDText}}</h2>
+        <button type="button" class="btn btn-ghost btn-icon btn-sm" data-copy="{{$d.Doc.IDText}}" title="Copy _id" aria-label="Copy _id">{{template "icon" "copy"}}</button>
+      </div>
+      {{end}}
+    </div>
+    {{if not $canEdit}}<span class="badge badge-gray">{{template "icon" "lock"}}read-only</span>{{end}}
+  </div>
+
+  {{if $d.Error}}
+  <div role="alert" class="alert alert-error">
+    {{template "icon" "alert"}}
+    <div class="min-w-0">
+      <p class="font-medium">{{if $d.New}}Could not insert{{else}}Could not save{{end}}</p>
+      <p class="mt-0.5 font-mono text-xs break-words">{{$d.Error}}</p>
+    </div>
+  </div>
+  {{end}}
+
+  <form method="post" action="{{$d.Action}}" class="card"{{if $canEdit}} data-loading{{end}}>
+    <div class="card-header">
+      <div class="min-w-0">
+        <label for="doc-editor" class="card-title">{{if $d.New}}Document JSON{{else if $canEdit}}Edit document{{else}}Document{{end}}</label>
+        <p class="card-sub">{{if $d.New}}One document, or an array to insert many.{{else if $canEdit}}Saving replaces the whole document.{{else}}Viewing only.{{end}}</p>
+      </div>
+      {{if $canEdit}}
+      <button type="button" class="btn btn-ghost btn-sm" data-format-json="#doc-editor">{{template "icon" "code"}}Format</button>
+      {{end}}
+    </div>
+    <div class="card-body field">
+      <textarea id="doc-editor" name="doc" class="textarea min-h-80" rows="18" spellcheck="false" autocomplete="off" autocapitalize="off" data-json{{if not $canEdit}} readonly{{end}}{{if $d.New}} placeholder='{"name": "Ada", "createdAt": ISODate("2024-01-01T00:00:00Z")}'{{end}}>{{$d.Input}}</textarea>
+      {{if $d.New}}
+      <p class="hint">Extended JSON and shell helpers work: <span class="code">ObjectId("…")</span>, <span class="code">ISODate("…")</span>, <span class="code">NumberLong(…)</span>, <span class="code">NumberDecimal("…")</span>. Omit <span class="code">_id</span> to have one generated.</p>
+      {{else if $canEdit}}
+      <p class="hint">Keep <span class="code">_id</span> unchanged or omit it. Shell helpers like <span class="code">ObjectId("…")</span> and <span class="code">ISODate("…")</span> work.</p>
+      {{else if $d.IsView}}
+      <p class="hint">Documents returned by a view are read-only.</p>
+      {{else}}
+      <p class="hint">Read-only: you don't have update permission on this collection.</p>
+      {{end}}
+    </div>
+    {{if $canEdit}}
+    <div class="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-b-2xl border-t border-border bg-surface/95 px-5 py-4 backdrop-blur sm:px-6">
+      <p class="hidden text-xs text-muted sm:block"><span class="kbd">⌘</span> <span class="kbd">Enter</span> or <span class="kbd">Ctrl</span> <span class="kbd">Enter</span> to {{if $d.New}}insert{{else}}save{{end}}</p>
+      <div class="ml-auto flex gap-2">
+        <a class="btn btn-ghost" href="{{$base}}">Cancel</a>
+        <button type="submit" class="btn btn-primary">{{template "icon" "check"}}{{if $d.New}}Insert{{else}}Save changes{{end}}</button>
+      </div>
+    </div>
+    {{end}}
+  </form>
+</div>
+{{end}}

@@ -1,0 +1,113 @@
+{{define "actions"}}
+{{$d := .Data}}
+<a class="btn btn-ghost" href="{{collURL $.CurrentConn $.CurrentDB $.CurrentColl}}{{if $d.Filter}}?filter={{$d.Filter}}{{end}}"><span class="rotate-180">{{template "icon" "chevron-right"}}</span>Back to documents</a>
+{{end}}
+
+{{define "content"}}
+{{$d := .Data}}
+{{$base := collURL $.CurrentConn $.CurrentDB $.CurrentColl}}
+{{template "collTabs" (dict "Conn" $.CurrentConn "DB" $.CurrentDB "Coll" $.CurrentColl "Active" "documents" "IsView" $d.IsView "User" $.User)}}
+
+<div class="grid gap-4 md:gap-6">
+  <form method="get" action="{{$base}}/bulk" class="card" data-loading>
+    <div class="card-header">
+      <div class="min-w-0">
+        <h2 class="card-title">Bulk operations</h2>
+        <p class="card-sub">Update or delete every document that matches a filter.</p>
+      </div>
+      <span class="stat-icon bg-accent-soft text-accent">{{template "icon" (dict "Name" "layers" "Class" "size-5")}}</span>
+    </div>
+    <div class="card-body field">
+      <label class="label" for="bulk-filter">Filter</label>
+      <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <input id="bulk-filter" class="input min-w-0 flex-1 font-mono" name="filter" value="{{$d.Filter}}" placeholder='{"status": "inactive"}' autocomplete="off" spellcheck="false" data-search>
+        <button type="submit" class="btn btn-secondary">{{template "icon" "filter"}}Apply &amp; count</button>
+      </div>
+      <p class="hint">Both operations below use the applied filter. Leave it empty to target every document.</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 rounded-b-2xl border-t border-border bg-bg-subtle px-5 py-3 text-sm sm:px-6">
+      {{if $d.CountError}}
+      <span class="inline-flex items-center gap-2 text-danger">{{template "icon" "alert"}}{{$d.CountError}}</span>
+      {{else if $d.Counted}}
+      <span class="badge {{if eq $d.Count 0}}badge-gray{{else}}badge-accent{{end}} tabular-nums">{{num $d.Count}}</span>
+      <span class="text-muted">{{if eq $d.Count 1}}document matches{{else}}documents match{{end}} this filter</span>
+      {{else if $d.Filter}}
+      <span class="text-muted">Filter applied. Matching count needs find permission.</span>
+      {{else}}
+      <span class="badge badge-amber tabular-nums">{{num $d.Info.Count}}</span>
+      <span class="text-muted">No filter — every document in the collection is targeted</span>
+      {{end}}
+    </div>
+  </form>
+
+  <div class="grid items-start gap-4 md:gap-6 lg:grid-cols-12">
+    {{if can $.User "update" $.CurrentConn $.CurrentDB $.CurrentColl}}
+    <form method="post" action="{{$base}}/update-many" class="card lg:col-span-7" data-confirm="Update all {{if $d.Counted}}{{num $d.Count}} {{end}}documents matching this filter?">
+      <input type="hidden" name="filter" value="{{$d.Filter}}">
+      <div class="card-header">
+        <div class="min-w-0">
+          <h3 class="card-title">Update many</h3>
+          <p class="card-sub">Applies an update to all matching documents.</p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" data-format-json="#bulk-update">{{template "icon" "code"}}Format</button>
+      </div>
+      <div class="card-body grid gap-5">
+        <div class="field">
+          <span class="label">Filter</span>
+          <code class="code block rounded-lg border border-border bg-bg-subtle px-3 py-2 break-all">{{or $d.Filter "{}"}}</code>
+        </div>
+        <div class="field">
+          <label class="label" for="bulk-update">Update</label>
+          <textarea id="bulk-update" class="textarea" name="update" rows="8" placeholder='{"$set": {"field": "value"}}' spellcheck="false" autocomplete="off" required data-json{{if $d.UpdateError}} aria-invalid="true" aria-describedby="bulk-update-error"{{end}}>{{$d.Update}}</textarea>
+          {{if $d.UpdateError}}
+          <p id="bulk-update-error" role="alert" class="error-text font-mono break-words">{{$d.UpdateError}}</p>
+          {{end}}
+          <p class="hint">Use update operators (<span class="code">$set</span>, <span class="code">$unset</span>, <span class="code">$inc</span>, <span class="code">$push</span>…) or an aggregation pipeline array.</p>
+        </div>
+        <label class="flex items-start gap-3 text-sm">
+          <input type="checkbox" name="upsert" value="1" class="checkbox mt-0.5"{{if $d.Upsert}} checked{{end}}>
+          <span>Upsert <span class="block text-xs text-muted">Insert a new document when nothing matches.</span></span>
+        </label>
+      </div>
+      <div class="flex items-center justify-end gap-2 border-t border-border px-5 py-4 sm:px-6">
+        <button type="submit" class="btn btn-primary">{{template "icon" "check"}}Update {{if $d.Counted}}{{num $d.Count}} {{end}}documents</button>
+      </div>
+    </form>
+    {{end}}
+
+    {{if can $.User "remove" $.CurrentConn $.CurrentDB $.CurrentColl}}
+    <form method="post" action="{{$base}}/delete-many" class="card lg:col-span-5" data-confirm-danger
+      {{if $d.Filter}} data-confirm="Delete all {{if $d.Counted}}{{num $d.Count}} {{end}}documents matching this filter? This cannot be undone."
+      {{else}} data-confirm="Delete EVERY document in {{$.CurrentColl}}? This cannot be undone. Type the collection name to confirm." data-confirm-input="{{$.CurrentColl}}"{{end}}>
+      <input type="hidden" name="filter" value="{{$d.Filter}}">
+      <div class="card-header">
+        <div class="min-w-0">
+          <h3 class="card-title">Delete many</h3>
+          <p class="card-sub">Permanently removes all matching documents.</p>
+        </div>
+        <span class="text-danger">{{template "icon" "trash"}}</span>
+      </div>
+      <div class="card-body grid gap-5">
+        <div class="field">
+          <span class="label">Filter</span>
+          <code class="code block rounded-lg border border-border bg-bg-subtle px-3 py-2 break-all">{{or $d.Filter "{}"}}</code>
+        </div>
+        {{if $d.DeleteError}}
+        <div role="alert" class="alert alert-error">
+          {{template "icon" "alert"}}
+          <p class="min-w-0 font-mono text-xs break-words">{{$d.DeleteError}}</p>
+        </div>
+        {{end}}
+        <div class="alert alert-warning">
+          {{template "icon" "alert"}}
+          <p class="min-w-0 text-xs">{{if $d.Filter}}Deleted documents cannot be recovered. Check the count above first.{{else}}With no filter, every document is deleted. You'll be asked to type the collection name.{{end}}</p>
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-2 border-t border-border px-5 py-4 sm:px-6">
+        <button type="submit" class="btn btn-danger">{{template "icon" "trash"}}Delete {{if $d.Counted}}{{num $d.Count}} {{end}}documents</button>
+      </div>
+    </form>
+    {{end}}
+  </div>
+</div>
+{{end}}

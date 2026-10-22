@@ -1,0 +1,89 @@
+{{define "content"}}
+{{$d := .Data}}
+{{template "collTabs" (dict "Conn" $.CurrentConn "DB" $.CurrentDB "Coll" $.CurrentColl "Active" "validation" "IsView" (eq $d.Info.Type "view") "User" $.User)}}
+
+{{if eq $d.Info.Type "view"}}
+{{with $d.Info.ViewOn}}
+{{template "empty" (dict "Title" "Validation is not available for views" "Text" "Views are read-only, so there are no writes to validate. Add validation rules to the source collection instead." "Icon" "view" "ActionURL" (printf "%s/validation" (collURL $.CurrentConn $.CurrentDB .)) "ActionLabel" (printf "Open validation of %s" .))}}
+{{else}}
+{{template "empty" (dict "Title" "Validation is not available for views" "Text" "Views are read-only, so there are no writes to validate. Add validation rules to the source collection instead." "Icon" "view")}}
+{{end}}
+{{else}}
+{{$level := or $d.Validation.Level "strict"}}
+{{$action := or $d.Validation.Action "error"}}
+<form method="post" action="{{collURL $.CurrentConn $.CurrentDB $.CurrentColl}}/validation" class="grid gap-4 md:gap-6 lg:grid-cols-12" data-loading>
+  <section class="card min-w-0 lg:col-span-8" aria-labelledby="validator-title">
+    <div class="card-header flex-wrap gap-3">
+      <div class="min-w-0">
+        <h2 id="validator-title" class="card-title">Validator</h2>
+        <p class="card-sub">A query filter or <span class="code">$jsonSchema</span> that documents must match. <span class="code">{}</span> means no rules.</p>
+      </div>
+      {{if $d.CanEdit}}
+      <div class="flex gap-1">
+        <button type="button" class="btn btn-secondary btn-sm" data-insert-text="{{$d.Template}}" data-insert-target="#validator">{{template "icon" "code"}}JSON Schema template</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-format-json="#validator">{{template "icon" "braces"}}Format</button>
+      </div>
+      {{end}}
+    </div>
+    <div class="card-body grid gap-4">
+      {{if not $d.CanEdit}}
+      <div class="alert alert-info">
+        {{template "icon" "lock"}}
+        <p>Read-only: changing validation rules requires the <span class="code">dbAdmin</span> or <span class="code">dbOwner</span> role (<span class="code">collMod</span>).</p>
+      </div>
+      {{end}}
+      <div class="field">
+        <label for="validator" class="label">Rules</label>
+        <textarea id="validator" name="validator" rows="18" spellcheck="false" autocomplete="off" class="textarea min-h-72" data-json{{if not $d.CanEdit}} readonly{{end}}{{if $d.Error}} aria-invalid="true" aria-describedby="validator-error"{{end}}>{{or $d.Validation.Validator "{}"}}</textarea>
+        {{if $d.CanEdit}}
+        <p class="hint">The template fills an empty editor, otherwise it is inserted at the cursor. Shell helpers like <span class="code">ISODate("…")</span> work. Existing documents are not checked until they are next updated.</p>
+        {{end}}
+        {{with $d.Error}}
+        <div id="validator-error" role="alert" class="alert alert-error">
+          {{template "icon" "alert"}}
+          <p class="min-w-0 break-words whitespace-pre-wrap">{{.}}</p>
+        </div>
+        {{end}}
+      </div>
+    </div>
+  </section>
+
+  <aside class="card h-fit lg:col-span-4" aria-label="Enforcement">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">Enforcement</h2>
+        <p class="card-sub">When the rules apply and what happens on failure.</p>
+      </div>
+    </div>
+    <div class="card-body grid gap-6">
+      <fieldset class="grid gap-2"{{if not $d.CanEdit}} disabled{{end}}>
+        <legend class="label mb-2">Validation level</legend>
+        {{template "validation.option" (dict "Name" "level" "Value" "strict" "Current" $level "Title" "Strict" "Text" "Check every insert and update.")}}
+        {{template "validation.option" (dict "Name" "level" "Value" "moderate" "Current" $level "Title" "Moderate" "Text" "Skip updates to documents that already break the rules.")}}
+        {{template "validation.option" (dict "Name" "level" "Value" "off" "Current" $level "Title" "Off" "Text" "Keep the rules but don't enforce them.")}}
+      </fieldset>
+      <fieldset class="grid gap-2"{{if not $d.CanEdit}} disabled{{end}}>
+        <legend class="label mb-2">Validation action</legend>
+        {{template "validation.option" (dict "Name" "action" "Value" "error" "Current" $action "Title" "Error" "Text" "Reject writes that fail validation.")}}
+        {{template "validation.option" (dict "Name" "action" "Value" "warn" "Current" $action "Title" "Warn" "Text" "Allow them, but log a warning on the server.")}}
+      </fieldset>
+    </div>
+    {{if $d.CanEdit}}
+    <div class="border-t border-border px-5 py-4 sm:px-6">
+      <button type="submit" class="btn btn-primary w-full">{{template "icon" "check"}}Save rules</button>
+    </div>
+    {{end}}
+  </aside>
+</form>
+{{end}}
+{{end}}
+
+{{define "validation.option"}}
+<label class="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-3 transition-colors hover:bg-hover has-checked:border-accent has-checked:bg-accent-soft has-disabled:cursor-default has-disabled:hover:bg-transparent">
+  <input type="radio" name="{{.Name}}" value="{{.Value}}" class="radio mt-0.5"{{if eq .Value .Current}} checked{{end}}>
+  <span class="min-w-0">
+    <span class="flex items-center gap-2 text-sm font-medium">{{.Title}}<span class="font-mono text-xs font-normal text-faint">{{.Value}}</span></span>
+    <span class="mt-0.5 block text-xs text-muted">{{.Text}}</span>
+  </span>
+</label>
+{{end}}

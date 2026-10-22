@@ -1,0 +1,84 @@
+{{define "actions"}}
+<a href="/admin/groups/new" class="btn btn-primary active:scale-[0.98]">
+  {{template "icon" "plus"}}
+  New group
+</a>
+{{end}}
+
+{{define "content"}}
+{{$d := .Data}}
+{{if $d.Groups}}
+<div class="grid gap-4 md:gap-6">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <p class="max-w-2xl text-sm text-muted">A user gets the combined access of every group they belong to. Admins skip groups and can open everything.</p>
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="badge badge-gray">{{len $d.Groups}} {{if eq (len $d.Groups) 1}}group{{else}}groups{{end}}</span>
+      <span class="badge badge-accent">{{$d.Assigned}} {{if eq $d.Assigned 1}}user{{else}}users{{end}} assigned</span>
+      {{if not $d.Connections}}<a href="/admin/connections/new" class="badge badge-amber hover:underline">No connections yet</a>{{end}}
+    </div>
+  </div>
+
+  <ul class="stagger grid gap-4 md:gap-6 lg:grid-cols-2">
+    {{range $d.Groups}}
+    <li class="card flex flex-col">
+      <div class="card-header items-start gap-4">
+        <div class="flex min-w-0 items-start gap-3">
+          <span class="stat-icon bg-accent-soft text-accent" aria-hidden="true">{{template "icon" (dict "Name" "layers" "Class" "size-5")}}</span>
+          <div class="min-w-0">
+            <h2 class="card-title truncate"><a href="/admin/groups/{{.Group.ID}}" class="hover:underline">{{.Group.Name}}</a></h2>
+            <p class="card-sub line-clamp-2">{{if .Group.Description}}{{.Group.Description}}{{else}}<span class="text-faint">No description</span>{{end}}</p>
+          </div>
+        </div>
+        <a href="/admin/groups/{{.Group.ID}}" class="btn btn-secondary btn-sm shrink-0 active:scale-[0.98]" aria-label="Edit {{.Group.Name}}">
+          {{template "icon" "edit"}}
+          Edit
+        </a>
+      </div>
+
+      <div class="card-body flex flex-1 flex-col gap-5">
+        <div>
+          <p class="section-label">Permissions</p>
+          {{if .Summary}}
+          <ul class="mt-2 grid gap-1.5">
+            {{range .Summary}}
+            <li class="flex min-w-0 items-center gap-2 text-sm">
+              {{template "icon" (dict "Name" "key" "Class" "size-3.5 shrink-0 text-faint")}}
+              <span class="truncate font-mono text-[13px]" title="{{.}}">{{.}}</span>
+            </li>
+            {{end}}
+          </ul>
+          {{if .More}}<p class="mt-1.5 text-xs text-muted">+{{.More}} more</p>{{end}}
+          {{else}}
+          <p class="mt-2 text-sm text-faint">No permissions. Members gain no access from this group.</p>
+          {{end}}
+        </div>
+
+        <div class="mt-auto flex items-center justify-between gap-3 border-t border-border pt-4">
+          {{if .MemberCount}}
+          <div class="flex items-center gap-3">
+            <div class="flex -space-x-2">
+              {{range .Avatars}}
+              <span class="flex size-8 items-center justify-center rounded-full bg-bg-subtle text-xs font-medium text-muted ring-2 ring-surface" title="{{.Username}}">{{initials .Username}}</span>
+              {{end}}
+              {{if .ExtraAvatar}}
+              <span class="flex size-8 items-center justify-center rounded-full bg-accent-soft text-xs font-medium text-accent ring-2 ring-surface">+{{.ExtraAvatar}}</span>
+              {{end}}
+            </div>
+            <span class="text-sm text-muted">{{.MemberCount}} {{if eq .MemberCount 1}}member{{else}}members{{end}}</span>
+          </div>
+          {{else}}
+          <span class="text-sm text-faint">No members. Assign it from <a href="/admin/users" class="link">Users</a>.</span>
+          {{end}}
+          <span class="hidden text-xs text-faint sm:inline">Updated {{ago .Group.UpdatedAt}}</span>
+        </div>
+      </div>
+    </li>
+    {{end}}
+  </ul>
+</div>
+{{else}}
+<div class="card card-body">
+  {{template "empty" (dict "Title" "No groups yet" "Text" "Create a group to bundle connection, database and role grants, then pick it on each user." "Icon" "layers" "ActionURL" "/admin/groups/new" "ActionLabel" "New group")}}
+</div>
+{{end}}
+{{end}}

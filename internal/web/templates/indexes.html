@@ -1,0 +1,155 @@
+{{define "actions"}}
+{{if and (ne .Data.Info.Type "view") (can .User "createIndex" .CurrentConn .CurrentDB .CurrentColl)}}
+<button type="button" class="btn btn-primary" data-dialog-open="dlg-create-index">{{template "icon" "plus"}}Create index</button>
+{{end}}
+{{end}}
+
+{{define "content"}}
+{{$d := .Data}}
+{{template "collTabs" (dict "Conn" $.CurrentConn "DB" $.CurrentDB "Coll" $.CurrentColl "Active" "indexes" "IsView" (eq $d.Info.Type "view") "User" $.User)}}
+
+{{if eq $d.Info.Type "view"}}
+{{with $d.Info.ViewOn}}
+{{template "empty" (dict "Title" "Indexes are not available for views" "Text" "A view runs its pipeline on the source collection, so queries use the source collection's indexes. Manage indexes there instead." "Icon" "view" "ActionURL" (printf "%s/indexes" (collURL $.CurrentConn $.CurrentDB .)) "ActionLabel" (printf "Open indexes of %s" .))}}
+{{else}}
+{{template "empty" (dict "Title" "Indexes are not available for views" "Text" "A view runs its pipeline on the source collection, so queries use the source collection's indexes. Manage indexes there instead." "Icon" "view")}}
+{{end}}
+{{else}}
+{{$canHide := can $.User "collMod" $.CurrentConn $.CurrentDB $.CurrentColl}}
+{{$canDrop := can $.User "dropIndex" $.CurrentConn $.CurrentDB $.CurrentColl}}
+{{$base := collURL $.CurrentConn $.CurrentDB $.CurrentColl}}
+<section class="card overflow-hidden" aria-labelledby="idx-title">
+  <div class="card-header flex-wrap gap-3">
+    <div class="min-w-0">
+      <h2 id="idx-title" class="card-title">Indexes</h2>
+      <p class="card-sub">{{num (len $d.Indexes)}} {{if eq (len $d.Indexes) 1}}index{{else}}indexes{{end}} using {{bytes $d.Info.TotalIndexSize}} on disk</p>
+    </div>
+    {{if gt (len $d.Indexes) 5}}
+    <div class="relative w-full sm:w-64">
+      <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-faint">{{template "icon" "search"}}</span>
+      <input type="search" class="input pl-9" placeholder="Find an index" aria-label="Find an index" data-filter-target="#idx-rows">
+    </div>
+    {{end}}
+  </div>
+  <div class="overflow-x-auto">
+    <table class="table-base">
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Keys</th>
+          <th>Type</th>
+          <th class="text-right">Size</th>
+          <th>Usage</th>
+          <th class="text-right"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody id="idx-rows">
+        {{range $d.Indexes}}
+        <tr>
+          <td>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="font-mono text-[13px] font-medium">{{.Name}}</span>
+              {{if .Unique}}<span class="badge badge-blue">unique</span>{{end}}
+              {{if .Sparse}}<span class="badge badge-gray">sparse</span>{{end}}
+              {{with .TTL}}<span class="badge badge-accent" title="Documents expire {{.}} seconds after the indexed date">TTL {{.}}s</span>{{end}}
+              {{if .Partial}}<span class="badge badge-gray" title="{{.Partial}}">partial</span>{{end}}
+              {{if .Hidden}}<span class="badge badge-amber" title="Ignored by the query planner">hidden</span>{{end}}
+            </div>
+          </td>
+          <td><code class="code whitespace-nowrap text-muted">{{.Keys}}</code></td>
+          <td><span class="badge badge-gray">{{.Type}}</span></td>
+          <td class="text-right whitespace-nowrap tabular-nums">{{bytes .Size}}</td>
+          <td class="whitespace-nowrap">
+            <span class="font-medium tabular-nums">{{num .Ops}}</span> <span class="text-muted">{{if eq .Ops 1}}op{{else}}ops{{end}}</span>
+            {{if .Since}}<div class="text-xs text-faint">tracked since {{ago .Since}}</div>{{end}}
+          </td>
+          <td class="text-right">
+            {{if eq .Name "_id_"}}
+            <span class="inline-flex items-center gap-1 text-xs text-faint" title="The _id index is required and cannot be hidden or dropped">{{template "icon" "lock"}}Required</span>
+            {{else}}
+            <div class="flex justify-end gap-1">
+              {{if $canHide}}
+              <form method="post" action="{{$base}}/indexes/{{pathEsc .Name}}/hidden" data-loading>
+                <input type="hidden" name="hidden" value="{{if .Hidden}}false{{else}}true{{end}}">
+                <button type="submit" class="btn btn-ghost btn-sm" title="{{if .Hidden}}Let the query planner use this index again{{else}}Keep maintaining the index but stop the query planner from using it{{end}}">{{if .Hidden}}{{template "icon" "eye"}}Unhide{{else}}{{template "icon" "eye-off"}}Hide{{end}}</button>
+              </form>
+              {{end}}
+              {{if $canDrop}}
+              <form method="post" action="{{$base}}/indexes/{{pathEsc .Name}}/drop" data-confirm="Drop index “{{.Name}}”? Queries that rely on it may become slow." data-confirm-danger>
+                <button type="submit" class="btn btn-danger-soft btn-sm">{{template "icon" "trash"}}Drop</button>
+              </form>
+              {{end}}
+            </div>
+            {{end}}
+          </td>
+        </tr>
+        {{else}}
+        <tr><td colspan="6" class="py-10 text-center text-sm text-muted">No indexes on this collection.</td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  <div class="flex gap-2 border-t border-border px-5 py-4 text-xs text-muted sm:px-6">
+    {{template "icon" "info"}}
+    <p>Usage counts come from <span class="code">$indexStats</span> and reset when the server restarts. Hiding an index is a safe way to test the impact of dropping it.</p>
+  </div>
+</section>
+
+{{if can $.User "createIndex" $.CurrentConn $.CurrentDB $.CurrentColl}}
+<dialog id="dlg-create-index" class="dialog-panel max-w-xl" aria-labelledby="dlg-create-index-title">
+  <form method="post" action="{{$base}}/indexes" data-loading>
+    <div class="border-b border-border px-5 py-4 sm:px-6">
+      <h2 id="dlg-create-index-title" class="text-base font-semibold">Create index</h2>
+      <p class="mt-1 text-sm text-muted">On <span class="code">{{$.CurrentDB}}.{{$.CurrentColl}}</span>. Building on a large collection can take a while.</p>
+    </div>
+    <div class="grid max-h-[70vh] gap-5 overflow-y-auto px-5 py-5 sm:px-6">
+      <div class="field">
+        <div class="flex items-center justify-between">
+          <label for="idx-keys" class="label">Keys</label>
+          <button type="button" class="btn btn-ghost btn-sm" data-format-json="#idx-keys">{{template "icon" "braces"}}Format</button>
+        </div>
+        <textarea id="idx-keys" name="keys" rows="4" required spellcheck="false" autocomplete="off" class="textarea" data-json>{{$d.DefaultKeys}}</textarea>
+        <p class="hint">Map each field to <span class="code">1</span> (ascending), <span class="code">-1</span> (descending), <span class="code">"text"</span>, <span class="code">"2dsphere"</span> or <span class="code">"hashed"</span>. Compound: <span class="code">{"a": 1, "b": -1}</span>.</p>
+      </div>
+      <div class="field">
+        <label for="idx-name" class="label">Name <span class="font-normal text-muted">(optional)</span></label>
+        <input id="idx-name" name="name" autocomplete="off" spellcheck="false" class="input font-mono text-[13px]" placeholder="field_1">
+        <p class="hint">Leave empty to generate one from the keys.</p>
+      </div>
+      <fieldset class="field">
+        <legend class="label mb-2">Options</legend>
+        <div class="grid gap-2 sm:grid-cols-3">
+          <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-3 transition-colors hover:bg-hover has-checked:border-accent has-checked:bg-accent-soft">
+            <input type="checkbox" name="unique" value="true" class="checkbox mt-0.5">
+            <span><span class="block text-sm font-medium">Unique</span><span class="block text-xs text-muted">Reject duplicate values</span></span>
+          </label>
+          <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-3 transition-colors hover:bg-hover has-checked:border-accent has-checked:bg-accent-soft">
+            <input type="checkbox" name="sparse" value="true" class="checkbox mt-0.5">
+            <span><span class="block text-sm font-medium">Sparse</span><span class="block text-xs text-muted">Skip docs missing the field</span></span>
+          </label>
+          <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-3 transition-colors hover:bg-hover has-checked:border-accent has-checked:bg-accent-soft">
+            <input type="checkbox" name="hidden" value="true" class="checkbox mt-0.5">
+            <span><span class="block text-sm font-medium">Hidden</span><span class="block text-xs text-muted">Build, but don't use yet</span></span>
+          </label>
+        </div>
+      </fieldset>
+      <div class="field">
+        <label for="idx-ttl" class="label">TTL <span class="font-normal text-muted">(seconds, optional)</span></label>
+        <input id="idx-ttl" name="ttl" type="number" min="0" step="1" inputmode="numeric" class="input" placeholder="86400">
+        <p class="hint">Deletes documents this many seconds after the date in the indexed field. Single date field only.</p>
+      </div>
+      <div class="field">
+        <label for="idx-partial" class="label">Partial filter expression <span class="font-normal text-muted">(optional)</span></label>
+        <textarea id="idx-partial" name="partial" rows="3" spellcheck="false" autocomplete="off" class="textarea" placeholder='{"status": {"$exists": true}}' data-json></textarea>
+        <p class="hint">Only index documents matching this filter. Queries must include the filter to use the index.</p>
+      </div>
+    </div>
+    <div class="flex justify-end gap-2 border-t border-border px-5 py-4 sm:px-6">
+      <button type="button" class="btn btn-secondary" data-dialog-close>Cancel</button>
+      <button type="submit" class="btn btn-primary">Create index</button>
+    </div>
+  </form>
+</dialog>
+{{end}}
+{{end}}
+{{end}}

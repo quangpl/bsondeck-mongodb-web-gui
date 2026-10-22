@@ -1,0 +1,59 @@
+{{define "actions"}}
+<a href="/admin/connections/new" class="btn btn-primary">{{template "icon" "plus"}}Add connection</a>
+{{end}}
+
+{{define "content"}}
+{{$d := .Data}}
+{{if not $d.Rows}}
+{{template "empty" (dict "Title" "No connections yet" "Text" "Add a MongoDB connection string. MongoView keeps it in its local data file and connects only when someone opens the connection." "Icon" "plug" "ActionURL" "/admin/connections/new" "ActionLabel" "Add connection")}}
+{{else}}
+<section class="card overflow-hidden">
+  <div class="card-header">
+    <div>
+      <h2 class="card-title">All connections</h2>
+      <p class="card-sub">{{len $d.Rows}} configured. Grant them to users through <a href="/admin/groups" class="link">groups</a>.</p>
+    </div>
+  </div>
+  <div class="overflow-x-auto">
+    <table class="table-base">
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Environment</th>
+          <th>Connection string</th>
+          <th>Description</th>
+          <th>Groups</th>
+          <th>Created</th>
+          <th class="text-right"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range $d.Rows}}
+        <tr>
+          <td>
+            <div class="flex items-center gap-2.5">
+              <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-bg-subtle text-muted ring-1 ring-border ring-inset">{{template "icon" "database"}}</span>
+              <a href="/admin/connections/{{.ID}}" class="font-medium whitespace-nowrap text-fg hover:underline">{{.Name}}</a>
+            </div>
+          </td>
+          <td>{{template "connBadge" .}}</td>
+          <td class="max-w-xs"><code class="code block truncate text-xs" title="{{.Redacted}}">{{.Redacted}}</code></td>
+          <td class="max-w-sm text-muted">{{if .Description}}<span class="line-clamp-2">{{.Description}}</span>{{else}}<span class="text-faint">None</span>{{end}}</td>
+          <td class="whitespace-nowrap">
+            {{if .Groups}}<span class="badge badge-gray">{{.Groups}} {{if eq .Groups 1}}group{{else}}groups{{end}}</span>{{else}}<span class="text-faint">Not granted</span>{{end}}
+          </td>
+          <td class="whitespace-nowrap text-muted">{{date .CreatedAt}}</td>
+          <td>
+            <div class="flex justify-end gap-2">
+              <a href="{{connURL .ID}}" class="btn btn-ghost btn-sm">Open</a>
+              <a href="/admin/connections/{{.ID}}" class="btn btn-secondary btn-sm">{{template "icon" "edit"}}Edit</a>
+            </div>
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+{{end}}
+{{end}}

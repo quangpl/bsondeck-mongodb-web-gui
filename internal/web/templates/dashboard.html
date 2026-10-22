@@ -1,0 +1,143 @@
+{{define "actions"}}
+{{with .Conn}}{{template "connBadge" .}}{{end}}
+{{if .Data.CanCreate}}
+<button type="button" class="btn btn-primary active:scale-[0.98]" data-dialog-open="dlg-new-db">
+  {{template "icon" "plus"}}
+  New database
+</button>
+{{end}}
+{{end}}
+
+{{define "content"}}
+{{$conn := .CurrentConn}}
+{{with .Data}}
+<div class="grid grid-cols-12 gap-4 md:gap-6 stagger">
+  {{with .Info}}
+  <div class="col-span-12 sm:col-span-6 xl:col-span-4">
+    {{if .ReplicaSet}}
+    {{template "stat" (dict "Label" "Version" "Value" (print "MongoDB " .Version) "Sub" (print "Replica set " .ReplicaSet (or (and .IsWritablePrimary " · primary") " · secondary")) "Icon" "server")}}
+    {{else if eq .Process "mongos"}}
+    {{template "stat" (dict "Label" "Version" "Value" (print "MongoDB " .Version) "Sub" "Sharded cluster via mongos" "Icon" "server")}}
+    {{else}}
+    {{template "stat" (dict "Label" "Version" "Value" (print "MongoDB " .Version) "Sub" (print "Standalone" (and .StorageEngine (print " · " .StorageEngine))) "Icon" "server")}}
+    {{end}}
+  </div>
+  <div class="col-span-12 sm:col-span-6 xl:col-span-2">
+    {{template "stat" (dict "Label" "Uptime" "Value" (or $.Data.Uptime "—") "Sub" .Process "Icon" "clock")}}
+  </div>
+  <div class="col-span-12 sm:col-span-4 xl:col-span-2">
+    {{if .Connections}}
+    {{template "stat" (dict "Label" "Connections" "Value" (num .Connections) "Sub" (print (num .AvailableConnections) " available") "Icon" "plug")}}
+    {{else}}
+    {{template "stat" (dict "Label" "Connections" "Value" "—" "Sub" "Not reported" "Icon" "plug")}}
+    {{end}}
+  </div>
+  {{else}}
+  <div class="col-span-12 xl:col-span-8">
+    <div class="alert alert-warning h-full" role="status">
+      {{template "icon" "alert"}}
+      <span>Version, uptime and connection counts could not be read from this server. The database list below is unaffected.</span>
+    </div>
+  </div>
+  {{end}}
+  <div class="col-span-12 {{if .Info}}sm:col-span-4{{else}}sm:col-span-6{{end}} xl:col-span-2">
+    {{template "stat" (dict "Label" "Databases" "Value" (num (len .Databases)) "Sub" "visible to you" "Icon" "database")}}
+  </div>
+  <div class="col-span-12 {{if .Info}}sm:col-span-4{{else}}sm:col-span-6{{end}} xl:col-span-2">
+    {{template "stat" (dict "Label" "Total size" "Value" (bytes .TotalSize) "Sub" "on disk" "Icon" "layers")}}
+  </div>
+
+  <section class="card col-span-12 min-w-0" aria-labelledby="dbs-title">
+    <div class="card-header flex-wrap items-center gap-3">
+      <div class="min-w-0">
+        <h2 id="dbs-title" class="card-title">Databases</h2>
+        <p class="card-sub">{{num (len .Databases)}} {{if eq (len .Databases) 1}}database{{else}}databases{{end}} · {{bytes .TotalSize}} on disk</p>
+      </div>
+      {{if .Databases}}
+      <div class="relative w-full sm:w-72">
+        <span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-faint">{{template "icon" "search"}}</span>
+        <input type="search" class="input pl-9" placeholder="Filter databases" aria-label="Filter databases" autocomplete="off" spellcheck="false" data-filter-target="#db-list" data-search>
+      </div>
+      {{end}}
+    </div>
+
+    {{if .Databases}}
+    <div class="overflow-x-auto">
+      <table class="table-base">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th class="text-right!">Size on disk</th>
+            <th class="text-right!"><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody id="db-list">
+          {{range .Databases}}
+          <tr>
+            <td>
+              <a href="{{dbURL $conn .Name}}" class="group flex min-w-0 items-center gap-3 font-medium">
+                <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-bg-subtle text-muted ring-1 ring-border">{{template "icon" "database"}}</span>
+                <span class="truncate underline-offset-4 group-hover:underline">{{.Name}}</span>
+                {{if .Empty}}<span class="badge badge-gray">empty</span>{{end}}
+              </a>
+            </td>
+            <td class="text-right whitespace-nowrap text-muted tabular-nums">{{bytes .SizeOnDisk}}</td>
+            <td class="text-right">
+              <a href="{{dbURL $conn .Name}}" class="btn btn-ghost btn-sm active:scale-[0.98]" aria-label="Open collections of {{.Name}}">
+                Collections
+                {{template "icon" "chevron-right"}}
+              </a>
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    <div class="border-t border-border px-5 py-3 sm:px-6">
+      <p class="hint">Press <span class="kbd">/</span> to filter. System databases such as <span class="code">admin</span>, <span class="code">config</span> and <span class="code">local</span> are listed when you have access to them.</p>
+    </div>
+    {{else}}
+    <div class="card-body">
+      {{if .CanCreate}}
+      {{template "empty" (dict "Title" "No databases yet" "Text" "MongoDB creates a database together with its first collection. Use New database to add one." "Icon" "database")}}
+      <div class="mt-4 flex justify-center">
+        <button type="button" class="btn btn-primary active:scale-[0.98]" data-dialog-open="dlg-new-db">{{template "icon" "plus"}} New database</button>
+      </div>
+      {{else if $.User.IsAdmin}}
+      {{template "empty" (dict "Title" "No databases" "Text" "This server has no databases yet." "Icon" "database")}}
+      {{else}}
+      {{template "empty" (dict "Title" "No databases available" "Text" "None of your groups grants access to a database on this connection. Ask an administrator to add you to a group." "Icon" "lock")}}
+      {{end}}
+    </div>
+    {{end}}
+  </section>
+</div>
+
+{{if .CanCreate}}
+<dialog id="dlg-new-db" class="dialog-panel" aria-labelledby="dlg-new-db-title">
+  <form method="post" action="{{connURL $conn}}/databases" data-loading>
+    <div class="border-b border-border px-5 py-4 sm:px-6">
+      <h2 id="dlg-new-db-title" class="text-base font-semibold tracking-tight">New database</h2>
+      <p class="mt-1 text-[13px] text-muted">MongoDB only stores a database once it has a collection, so name its first collection too.</p>
+    </div>
+    <div class="grid gap-4 px-5 py-5 sm:grid-cols-2 sm:px-6">
+      <div class="field">
+        <label class="label" for="nd-db">Database name</label>
+        <input id="nd-db" name="db" class="input font-mono" required maxlength="63" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="analytics" autofocus>
+        <p class="hint">No spaces or <span class="code">/ \ . " $ * &lt; &gt; : | ?</span></p>
+      </div>
+      <div class="field">
+        <label class="label" for="nd-coll">First collection</label>
+        <input id="nd-coll" name="collection" class="input font-mono" required maxlength="255" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="events">
+        <p class="hint">No <span class="code">$</span>; can't start with <span class="code">system.</span></p>
+      </div>
+    </div>
+    <div class="flex flex-wrap justify-end gap-2 rounded-b-2xl border-t border-border bg-bg-subtle px-5 py-3 sm:px-6">
+      <button type="button" class="btn btn-secondary active:scale-[0.98]" data-dialog-close>Cancel</button>
+      <button type="submit" class="btn btn-primary active:scale-[0.98]">Create database</button>
+    </div>
+  </form>
+</dialog>
+{{end}}
+{{end}}
+{{end}}

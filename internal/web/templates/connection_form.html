@@ -1,0 +1,146 @@
+{{define "actions"}}
+{{if not .Data.IsNew}}
+<a href="{{connURL .Data.ID}}" class="btn btn-secondary">Open{{template "icon" "chevron-right"}}</a>
+{{end}}
+{{end}}
+
+{{define "content"}}
+{{$f := .Data}}
+<div class="grid grid-cols-12 gap-4 md:gap-6">
+  <div class="col-span-12 grid content-start gap-4 md:gap-6 xl:col-span-8">
+    {{if $f.Error}}
+    <div role="alert" class="alert alert-error">{{template "icon" "alert"}}<span>{{$f.Error}}</span></div>
+    {{end}}
+
+    <form method="post" action="{{if $f.IsNew}}/admin/connections{{else}}/admin/connections/{{$f.ID}}{{end}}" class="card" data-loading>
+      {{if not $f.IsNew}}<input type="hidden" name="id" value="{{$f.ID}}">{{end}}
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Connection details</h2>
+          <p class="card-sub">{{if $f.IsNew}}Users see the name and environment; only admins see the host.{{else}}Created {{date $f.CreatedAt}} · Updated {{ago $f.UpdatedAt}}{{end}}</p>
+        </div>
+      </div>
+
+      <div class="card-body grid gap-6">
+        <div class="field">
+          <label class="label" for="conn-name">Name</label>
+          <input class="input" id="conn-name" name="name" value="{{$f.Name}}" required maxlength="64" autocomplete="off" {{if $f.IsNew}}autofocus{{end}} placeholder="Orders cluster">
+          <p class="hint">Shown in the sidebar and the connection switcher. Up to 64 characters.</p>
+        </div>
+
+        <div class="field">
+          <label class="label" for="conn-uri">Connection string</label>
+          {{if not $f.IsNew}}
+          <p class="flex min-w-0 items-center gap-2 rounded-lg bg-bg-subtle px-3 py-2 text-xs text-muted">
+            {{template "icon" "lock"}}<span class="shrink-0">Current:</span><code class="code truncate" title="{{$f.Redacted}}">{{$f.Redacted}}</code>
+          </p>
+          {{end}}
+          <input class="input font-mono" id="conn-uri" name="uri" type="text" {{if $f.IsNew}}required{{end}} autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="mongodb://user:password@db.example.com:27017/?authSource=admin">
+          {{if $f.IsNew}}
+          <p class="hint">Starts with <code class="code">mongodb://</code> or <code class="code">mongodb+srv://</code>. Stored on this server; MongoView never shows the password again.{{if $f.Error}} Paste it again to retry.{{end}}</p>
+          {{else}}
+          <p class="hint">Leave blank to keep the current connection string.</p>
+          {{end}}
+        </div>
+
+        <fieldset class="field">
+          <legend class="label mb-2">Environment</legend>
+          <div class="grid gap-3 sm:grid-cols-2">
+            {{range $f.Envs}}
+            <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-4 transition-colors hover:bg-hover has-[:checked]:border-accent has-[:checked]:ring-1 has-[:checked]:ring-accent">
+              <input type="radio" class="radio mt-0.5" name="env" value="{{.Value}}" required {{if eq .Value $f.Env}}checked{{end}}>
+              <span class="grid gap-1.5">
+                <span class="badge {{envBadge .Value}} w-fit">{{envLabel .Value}}</span>
+                <span class="hint">{{.Hint}}</span>
+              </span>
+            </label>
+            {{end}}
+          </div>
+        </fieldset>
+
+        <div class="field">
+          <label class="label" for="conn-description">Description <span class="font-normal text-faint">(optional)</span></label>
+          <input class="input" id="conn-description" name="description" value="{{$f.Description}}" maxlength="200" autocomplete="off" placeholder="Primary replica set for the orders service">
+          <p class="hint">Helps users pick the right connection on the home page.</p>
+        </div>
+
+        <div class="grid gap-3 rounded-xl border border-border bg-bg-subtle p-4">
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p class="text-sm font-medium text-fg">Test before saving</p>
+              <p class="hint">{{if $f.IsNew}}Connects once with the string above, then disconnects.{{else}}Tests the string above, or the current one if the field is blank.{{end}}</p>
+            </div>
+            <button type="button" class="btn btn-secondary shrink-0" data-test-connection>{{template "icon" "zap"}}Test connection</button>
+          </div>
+          <div data-test-result aria-live="polite" class="text-sm empty:hidden"></div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-end gap-2 border-t border-border px-5 py-4 sm:px-6">
+        <a href="/admin/connections" class="btn btn-ghost">Cancel</a>
+        <button type="submit" class="btn btn-primary">{{if $f.IsNew}}Add connection{{else}}Save changes{{end}}</button>
+      </div>
+    </form>
+
+    {{if not $f.IsNew}}
+    <section class="card border-danger/40">
+      <div class="card-header border-danger/30">
+        <h2 class="card-title text-danger">Danger zone</h2>
+      </div>
+      <div class="card-body flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p class="text-sm font-medium text-fg">Delete this connection</p>
+          <p class="hint mt-0.5">Removes it from MongoView{{if $f.Groups}} and from the permissions of {{$f.Groups}} {{if eq $f.Groups 1}}group{{else}}groups{{end}}{{end}}. Data in MongoDB is not touched.</p>
+        </div>
+        <form method="post" action="/admin/connections/{{$f.ID}}/delete"
+              data-confirm="Delete connection {{$f.Name}}?"
+              data-confirm-detail="This also removes its permissions from every group, so users lose access immediately. Data in MongoDB is not touched."
+              data-confirm-input="{{$f.Name}}" data-confirm-danger>
+          <button type="submit" class="btn btn-danger shrink-0">{{template "icon" "trash"}}Delete connection</button>
+        </form>
+      </div>
+    </section>
+    {{end}}
+  </div>
+
+  <aside class="col-span-12 grid content-start gap-4 md:gap-6 xl:col-span-4">
+    <section class="card">
+      <div class="card-header">
+        <h2 class="card-title">How access works</h2>
+      </div>
+      <ol class="card-body grid gap-4 text-sm">
+        <li class="flex gap-3">
+          <span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-xs font-semibold text-accent">1</span>
+          <span class="text-muted"><span class="font-medium text-fg">Add the connection.</span> MongoView uses these credentials for every query, so give it the least privilege users need.</span>
+        </li>
+        <li class="flex gap-3">
+          <span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-xs font-semibold text-accent">2</span>
+          <span class="text-muted"><span class="font-medium text-fg">Grant it to a group.</span> Pick databases or collections and a role in <a href="/admin/groups" class="link">Groups</a>.</span>
+        </li>
+        <li class="flex gap-3">
+          <span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-xs font-semibold text-accent">3</span>
+          <span class="text-muted"><span class="font-medium text-fg">Add users to the group.</span> They see the connection on their home page right away.</span>
+        </li>
+      </ol>
+    </section>
+
+    {{if not $f.IsNew}}
+    <section class="card">
+      <div class="card-header">
+        <h2 class="card-title">Usage</h2>
+      </div>
+      <dl class="card-body grid grid-cols-2 gap-4 text-sm">
+        <div>
+          <dt class="section-label">Groups</dt>
+          <dd class="mt-1 text-fg">{{if $f.Groups}}{{$f.Groups}}{{else}}<span class="text-faint">Not granted</span>{{end}}</dd>
+        </div>
+        <div>
+          <dt class="section-label">Environment</dt>
+          <dd class="mt-1"><span class="badge {{envBadge $f.Env}}">{{envLabel $f.Env}}</span></dd>
+        </div>
+      </dl>
+    </section>
+    {{end}}
+  </aside>
+</div>
+{{end}}

@@ -1,0 +1,183 @@
+{{define "content"}}
+{{$d := .Data}}
+{{template "collTabs" (dict "Conn" $.CurrentConn "DB" $.CurrentDB "Coll" $.CurrentColl "Active" "aggregate" "IsView" (eq $d.Info.Type "view") "User" $.User)}}
+
+<div class="grid gap-4 md:gap-6">
+  <form id="agg-form" method="post" action="{{collURL $.CurrentConn $.CurrentDB $.CurrentColl}}/aggregate" class="card" data-loading data-loading-target="#agg-output">
+    <div class="card-header">
+      <div class="min-w-0">
+        <h2 class="card-title">Pipeline</h2>
+        <p class="card-sub">A JSON array of stages, run in order against <span class="code">{{$.CurrentColl}}</span>.</p>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" data-format-json="#agg-pipeline">{{template "icon" "braces"}}Format</button>
+    </div>
+
+    <div class="card-body grid gap-5">
+      <div class="grid gap-2">
+        <p class="section-label">Insert a stage</p>
+        <div class="flex flex-wrap gap-1.5">
+          {{range $d.Snippets}}
+          <button type="button" class="inline-flex items-center rounded-full border border-border bg-bg-subtle px-3 py-1 font-mono text-xs text-muted transition-[transform,color,border-color] duration-200 ease-[cubic-bezier(.16,1,.3,1)] hover:border-accent hover:text-accent active:scale-[0.98]" title="{{.Desc}}" data-insert-text="{{.Text}}" data-insert-target="#agg-pipeline">{{.Stage}}</button>
+          {{end}}
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="agg-pipeline" class="label">Stages</label>
+        <textarea id="agg-pipeline" name="pipeline" rows="10" spellcheck="false" autocomplete="off" class="textarea min-h-56" data-json{{if $d.Error}} aria-invalid="true" aria-describedby="agg-error"{{end}}>{{$d.Pipeline}}</textarea>
+        <p class="hint">Stages are inserted at the cursor; separate them with commas. Shell helpers like <span class="code">ObjectId("…")</span> and <span class="code">ISODate("…")</span> work. Press <span class="kbd">Ctrl</span> <span class="kbd">Enter</span> to run.</p>
+        {{with $d.Error}}
+        <div id="agg-error" role="alert" class="alert alert-error">
+          {{template "icon" "alert"}}
+          <p class="min-w-0 break-words whitespace-pre-wrap">{{.}}</p>
+        </div>
+        {{end}}
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2 border-t border-border px-5 py-4 sm:px-6">
+      <button type="submit" name="action" value="run" class="btn btn-primary">{{template "icon" "play"}}Run</button>
+      <button type="submit" name="action" value="explain" class="btn btn-secondary">{{template "icon" "zap"}}Explain</button>
+      {{if $d.CanSaveView}}
+      <button type="button" class="btn btn-ghost" data-dialog-open="dlg-save-view">{{template "icon" "view"}}Save as view</button>
+      {{end}}
+      <div class="flex items-center gap-2 sm:ml-auto">
+        <label for="agg-limit" class="text-xs whitespace-nowrap text-muted">Return up to</label>
+        <select id="agg-limit" name="limit" class="select h-9 w-auto">
+          {{range $d.Limits}}<option value="{{.}}"{{if eq . $d.Limit}} selected{{end}}>{{num .}} docs</option>{{end}}
+        </select>
+      </div>
+    </div>
+  </form>
+
+  <div id="agg-output" class="grid gap-4 md:gap-6">
+    {{with $d.Explain}}
+    <section class="grid gap-4 md:gap-6" aria-labelledby="agg-explain-title">
+      <div class="stagger grid grid-cols-2 gap-4 md:gap-6 xl:grid-cols-4">
+        {{template "stat" (dict "Label" "Returned" "Value" (num .Summary.NReturned) "Sub" "documents produced by the plan" "Icon" "check")}}
+        {{template "stat" (dict "Label" "Docs examined" "Value" (num .Summary.DocsExamined) "Sub" "read from the collection" "Icon" "collection")}}
+        {{template "stat" (dict "Label" "Keys examined" "Value" (num .Summary.KeysExamined) "Sub" "index entries scanned" "Icon" "key")}}
+        {{template "stat" (dict "Label" "Execution time" "Value" (printf "%s ms" (num .Summary.ExecutionMillis)) "Sub" "server-side estimate" "Icon" "clock")}}
+      </div>
+
+      <div class="card overflow-hidden">
+        <div class="card-header flex-wrap gap-3">
+          <div class="min-w-0">
+            <h2 id="agg-explain-title" class="card-title">Explain plan</h2>
+            <p class="card-sub flex flex-wrap items-center gap-2">
+              <span>Winning stage</span>
+              {{if .Summary.Stage}}<span class="badge {{if eq .Summary.Stage "COLLSCAN"}}badge-amber{{else if eq .Summary.Stage "IXSCAN"}}badge-green{{else}}badge-gray{{end}} font-mono">{{.Summary.Stage}}</span>{{else}}<span class="text-faint">unknown</span>{{end}}
+              {{with .Summary.IndexName}}<span>using index</span><span class="code">{{.}}</span>{{end}}
+            </p>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" data-copy="{{.JSON}}">{{template "icon" "copy"}}Copy JSON</button>
+        </div>
+        {{if eq .Summary.Stage "COLLSCAN"}}
+        <div class="alert alert-warning rounded-none border-x-0 border-t-0">
+          {{template "icon" "alert"}}
+          <p>Collection scan: no index was used. An index on the fields in your first <span class="code">$match</span> or <span class="code">$sort</span> can speed this up.</p>
+        </div>
+        {{end}}
+        <pre class="code max-h-[32rem] overflow-auto p-5 text-xs leading-relaxed sm:p-6" data-json-highlight>{{.JSON}}</pre>
+      </div>
+    </section>
+    {{end}}
+
+    {{with $d.Result}}
+    <section class="group card overflow-hidden" aria-labelledby="agg-results-title">
+      <div class="card-header flex-wrap gap-3">
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
+          <h2 id="agg-results-title" class="card-title">Results</h2>
+          <span class="badge badge-accent tabular-nums">{{num (len .Docs)}} {{if eq (len .Docs) 1}}document{{else}}documents{{end}}</span>
+          <span class="text-xs text-muted">in {{dur .Took}}</span>
+        </div>
+        {{if .Docs}}
+        <div class="segmented" role="radiogroup" aria-label="Result view">
+          <label class="segmented-item">
+            <input type="radio" id="agg-view-table" name="view" value="table" form="agg-form" class="sr-only"{{if ne $d.View "json"}} checked{{end}}>
+            {{template "icon" "table"}}Table
+          </label>
+          <label class="segmented-item">
+            <input type="radio" id="agg-view-json" name="view" value="json" form="agg-form" class="sr-only"{{if eq $d.View "json"}} checked{{end}}>
+            {{template "icon" "braces"}}JSON
+          </label>
+        </div>
+        {{end}}
+      </div>
+
+      {{if .Truncated}}
+      <div class="alert alert-warning rounded-none border-x-0 border-t-0">
+        {{template "icon" "info"}}
+        <p>Showing the first {{num $d.Limit}} documents. Raise the limit or add a <span class="code">$limit</span> stage to control the output.</p>
+      </div>
+      {{end}}
+
+      {{if .Docs}}
+      <div class="overflow-x-auto group-has-[#agg-view-json:checked]:hidden">
+        <table class="table-base">
+          <thead>
+            <tr>{{range .Columns}}<th class="font-mono">{{.}}</th>{{end}}</tr>
+          </thead>
+          <tbody>
+            {{range $doc := .Docs}}
+            <tr>
+              {{range $col := $d.Result.Columns}}
+              {{$cell := index $doc.Cells $col}}
+              <td class="max-w-xs truncate text-[13px]"{{if $cell.Text}} title="{{$cell.Text}}"{{end}}>{{template "aggregate.cell" $cell}}</td>
+              {{end}}
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      <div class="hidden divide-y divide-border group-has-[#agg-view-json:checked]:block">
+        {{range .Docs}}
+        <div class="relative">
+          <button type="button" class="btn btn-ghost btn-sm absolute top-3 right-3" data-copy="{{.JSON}}">{{template "icon" "copy"}}Copy</button>
+          <pre class="code overflow-x-auto p-5 pr-24 text-xs leading-relaxed sm:p-6 sm:pr-24" data-json-highlight>{{.JSON}}</pre>
+        </div>
+        {{end}}
+      </div>
+      {{else}}
+      <div class="card-body">
+        {{template "empty" (dict "Title" "No documents returned" "Text" "The pipeline ran but produced no output. Loosen your $match or check field names. Pipelines ending in $out or $merge write to their target collection instead." "Icon" "filter")}}
+      </div>
+      {{end}}
+    </section>
+    {{end}}
+
+    {{if not $d.Ran}}
+    {{template "empty" (dict "Title" "Run a pipeline to see results" "Text" "Pick stages above or write your own, then press Run. Use Explain to see how MongoDB executes it." "Icon" "play")}}
+    {{end}}
+  </div>
+</div>
+
+{{if $d.CanSaveView}}
+<dialog id="dlg-save-view" class="dialog-panel" aria-labelledby="dlg-save-view-title">
+  <form method="post" action="{{dbURL $.CurrentConn $.CurrentDB}}/views" data-loading>
+    <input type="hidden" name="source" value="{{$.CurrentColl}}">
+    <div class="border-b border-border px-5 py-4 sm:px-6">
+      <h2 id="dlg-save-view-title" class="text-base font-semibold">Save pipeline as view</h2>
+      <p class="mt-1 text-sm text-muted">A view is a read-only collection computed from <span class="code">{{$.CurrentColl}}</span> with this pipeline every time it is queried.</p>
+    </div>
+    <div class="grid gap-5 px-5 py-5 sm:px-6">
+      <div class="field">
+        <label for="view-name" class="label">View name</label>
+        <input id="view-name" name="name" required autocomplete="off" spellcheck="false" class="input" placeholder="{{$.CurrentColl}}_view">
+      </div>
+      <div class="field">
+        <label for="view-pipeline" class="label">Pipeline</label>
+        <textarea id="view-pipeline" name="pipeline" rows="8" spellcheck="false" autocomplete="off" class="textarea" data-json>{{$d.Pipeline}}</textarea>
+        <p class="hint">Copied from the editor when this page loaded; edits made since are not included. <span class="code">$out</span> and <span class="code">$merge</span> are not allowed in views.</p>
+      </div>
+    </div>
+    <div class="flex justify-end gap-2 border-t border-border px-5 py-4 sm:px-6">
+      <button type="button" class="btn btn-secondary" data-dialog-close>Cancel</button>
+      <button type="submit" class="btn btn-primary">Create view</button>
+    </div>
+  </form>
+</dialog>
+{{end}}
+{{end}}
+
+{{define "aggregate.cell"}}{{if not .Type}}<span class="text-faint">—</span>{{else if eq .Type "string"}}<span class="text-fg">{{.Text}}</span>{{else if eq .Type "number"}}<span class="font-mono text-accent">{{.Text}}</span>{{else if eq .Type "bool"}}<span class="font-mono text-warning">{{.Text}}</span>{{else if eq .Type "null"}}<span class="font-mono text-faint italic">null</span>{{else if eq .Type "objectId" "date"}}<span class="font-mono text-success">{{.Text}}</span>{{else}}<span class="font-mono text-muted">{{.Text}}</span>{{end}}{{end}}

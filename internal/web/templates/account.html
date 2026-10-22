@@ -1,0 +1,128 @@
+{{define "content"}}{{$u := .User}}{{$d := .Data}}
+<div class="grid gap-4 md:gap-6">
+  <section class="card overflow-hidden">
+    <div class="flex flex-col gap-5 p-5 sm:flex-row sm:items-center sm:p-6">
+      <span class="flex size-16 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-xl font-semibold tracking-tight text-accent" aria-hidden="true">{{initials $u.Username}}</span>
+      <div class="min-w-0 flex-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="truncate text-xl font-semibold tracking-tight">{{$u.Username}}</h2>
+          {{if $u.IsAdmin}}<span class="badge badge-accent">{{template "icon" "shield"}}Administrator</span>{{else}}<span class="badge badge-gray">{{template "icon" "user"}}User</span>{{end}}
+        </div>
+        <p class="mt-1 text-sm text-muted">Member since {{date $u.CreatedAt}}</p>
+      </div>
+    </div>
+    <dl class="grid grid-cols-2 border-t border-border text-sm lg:grid-cols-4 lg:divide-x lg:divide-border">
+      <div class="px-5 py-4 sm:px-6">
+        <dt class="section-label">Last sign-in</dt>
+        <dd class="mt-1.5 font-medium" title="{{date $u.LastLoginAt}}">{{ago $u.LastLoginAt}}</dd>
+      </div>
+      <div class="border-l border-border px-5 py-4 sm:px-6 lg:border-l-0">
+        <dt class="section-label">Profile updated</dt>
+        <dd class="mt-1.5 font-medium">{{date $u.UpdatedAt}}</dd>
+      </div>
+      <div class="border-t border-border px-5 py-4 sm:px-6 lg:border-t-0">
+        <dt class="section-label">Groups</dt>
+        <dd class="mt-1.5 font-medium">{{if $u.IsAdmin}}Not needed{{else}}{{len $d.Groups}}{{end}}</dd>
+      </div>
+      <div class="border-t border-l border-border px-5 py-4 sm:px-6 lg:border-t-0 lg:border-l-0">
+        <dt class="section-label">Connections</dt>
+        <dd class="mt-1.5 font-medium">{{if $u.IsAdmin}}All{{else}}{{len .Connections}}{{end}}</dd>
+      </div>
+    </dl>
+  </section>
+
+  <div class="grid grid-cols-12 gap-4 md:gap-6">
+    <div class="col-span-12 grid content-start gap-4 md:gap-6 xl:col-span-8">
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Effective access</h2>
+            <p class="card-sub">Roles your groups grant, per connection. Only administrators can change them.</p>
+          </div>
+        </div>
+        {{if $u.IsAdmin}}
+        <div class="card-body">
+          <div class="alert alert-info">{{template "icon" "info"}}<p>Administrators have full access to every connection and database, and manage users, groups, connections, server status, operations and the shell.</p></div>
+        </div>
+        {{else if $d.Grants}}
+        <div class="overflow-x-auto">
+          <table class="table-base">
+            <thead><tr><th>Connection</th><th>Database</th><th>Collection</th><th>Role</th><th class="hidden lg:table-cell">Allows</th></tr></thead>
+            <tbody>
+              {{range $d.Grants}}
+              <tr>
+                <td>{{if .ConnName}}<span class="flex items-center gap-2 whitespace-nowrap"><span class="font-medium">{{.ConnName}}</span><span class="badge {{envBadge .ConnEnv}}">{{envLabel .ConnEnv}}</span></span>{{else}}<span class="text-muted">All connections</span>{{end}}</td>
+                <td class="font-mono text-[13px]">{{if eq .DB "*"}}<span class="font-sans text-muted">All databases</span>{{else}}{{.DB}}{{end}}</td>
+                <td class="font-mono text-[13px]">{{if .Collection}}{{.Collection}}{{else}}<span class="font-sans text-muted">All collections</span>{{end}}</td>
+                <td><span class="badge {{if eq (print .Role) "read"}}badge-gray{{else if eq (print .Role) "readWrite"}}badge-green{{else if eq (print .Role) "dbAdmin"}}badge-amber{{else}}badge-accent{{end}}" title="{{.Role}}">{{.Label}}</span></td>
+                <td class="hidden text-muted lg:table-cell">{{.Description}}</td>
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+        </div>
+        {{else}}
+        <div class="card-body">{{template "empty" (dict "Title" "No access yet" "Text" "None of your groups grant a role on any connection. Ask an administrator to add you to a group." "Icon" "lock")}}</div>
+        {{end}}
+      </section>
+
+      {{if not $u.IsAdmin}}
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Groups</h2>
+            <p class="card-sub">Your access is the combination of these groups.</p>
+          </div>
+        </div>
+        {{if $d.Groups}}
+        <ul class="stagger divide-y divide-border">
+          {{range $d.Groups}}
+          <li class="flex items-start gap-3 px-5 py-4 sm:px-6">
+            <span class="stat-icon bg-bg-subtle text-muted">{{template "icon" "users"}}</span>
+            <div class="min-w-0">
+              <p class="font-medium">{{.Name}}</p>
+              <p class="mt-0.5 text-sm text-muted">{{if .Description}}{{.Description}}{{else}}No description.{{end}}</p>
+            </div>
+            <span class="ml-auto shrink-0 text-xs text-faint">{{len .Grants}} grant{{if ne (len .Grants) 1}}s{{end}}</span>
+          </li>
+          {{end}}
+        </ul>
+        {{else}}
+        <div class="card-body">{{template "empty" (dict "Title" "Not in any group" "Text" "An administrator adds users to groups from the Users page." "Icon" "users")}}</div>
+        {{end}}
+      </section>
+      {{end}}
+    </div>
+
+    <section class="card col-span-12 self-start xl:col-span-4">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Change password</h2>
+          <p class="card-sub">Your other signed-in sessions will be signed out.</p>
+        </div>
+      </div>
+      <form method="post" action="/account/password" class="card-body grid gap-5" data-loading>
+        <input type="text" name="username" value="{{$u.Username}}" autocomplete="username" class="hidden" tabindex="-1" aria-hidden="true">
+        {{with $d.Errors}}<div class="alert alert-error" role="alert">{{template "icon" "alert"}}<p>Your password was not changed. Fix the highlighted field and try again.</p></div>{{end}}
+        <div class="field">
+          <label class="label" for="pw-current">Current password</label>
+          <input class="input" id="pw-current" name="current" type="password" autocomplete="current-password" required{{with index $d.Errors "current"}} aria-invalid="true" aria-describedby="pw-current-error"{{end}}>
+          {{with index $d.Errors "current"}}<p class="error-text" id="pw-current-error">{{.}}</p>{{end}}
+        </div>
+        <div class="field">
+          <label class="label" for="pw-new">New password</label>
+          <input class="input" id="pw-new" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="72" required aria-describedby="pw-new-hint{{with index $d.Errors "password"}} pw-new-error{{end}}"{{with index $d.Errors "password"}} aria-invalid="true"{{end}}>
+          <p class="hint" id="pw-new-hint">8 to 72 characters.</p>
+          {{with index $d.Errors "password"}}<p class="error-text" id="pw-new-error">{{.}}</p>{{end}}
+        </div>
+        <div class="field">
+          <label class="label" for="pw-confirm">Confirm new password</label>
+          <input class="input" id="pw-confirm" name="confirm" type="password" autocomplete="new-password" minlength="8" maxlength="72" required{{with index $d.Errors "confirm"}} aria-invalid="true" aria-describedby="pw-confirm-error"{{end}}>
+          {{with index $d.Errors "confirm"}}<p class="error-text" id="pw-confirm-error">{{.}}</p>{{end}}
+        </div>
+        <button type="submit" class="btn btn-primary w-full active:scale-[0.98]">{{template "icon" "key"}}Update password</button>
+      </form>
+    </section>
+  </div>
+</div>
+{{end}}

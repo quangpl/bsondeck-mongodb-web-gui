@@ -1,0 +1,18 @@
+{{define "content"}}
+<div class="flex {{if .Bare}}min-h-dvh px-4{{end}} items-center justify-center py-10 sm:py-16">
+  <div class="card card-body stagger flex w-full max-w-lg flex-col items-center text-center">
+    <div class="flex size-11 items-center justify-center rounded-xl ring-1 ring-inset {{if ge .Data.Status 500}}bg-danger-soft text-danger ring-danger/20{{else}}bg-bg-subtle text-muted ring-border{{end}}">{{template "icon" (dict "Name" (or (and (eq .Data.Status 403) "lock") (and (eq .Data.Status 404) "search") "alert") "Class" "size-5")}}</div>
+    <p class="mt-5 font-mono text-sm text-faint">Error {{.Data.Status}}</p>
+    {{if .Bare}}<h1 class="mt-1.5 text-2xl font-semibold tracking-tight">{{.Title}}</h1>{{end}}
+    <p class="mt-3 max-w-sm text-sm leading-relaxed break-words text-muted">{{.Data.Message}}</p>
+    <div class="mt-8 flex flex-wrap justify-center gap-2">
+      {{if .User}}
+      <a href="/" class="btn btn-primary">{{template "icon" "home"}}All connections</a>
+      {{else}}
+      <a href="/login" class="btn btn-primary">Sign in</a>
+      {{end}}
+      <button type="button" class="btn btn-secondary" data-history-back>Go back</button>
+    </div>
+  </div>
+</div>
+{{end}}

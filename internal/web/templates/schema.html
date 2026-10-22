@@ -1,0 +1,114 @@
+{{define "content"}}
+{{$d := .Data}}
+{{template "collTabs" (dict "Conn" $.CurrentConn "DB" $.CurrentDB "Coll" $.CurrentColl "Active" "schema" "IsView" (eq $d.Info.Type "view") "User" $.User)}}
+
+<div class="grid gap-4 md:gap-6">
+  <form method="get" action="{{collURL $.CurrentConn $.CurrentDB $.CurrentColl}}/schema" class="card" data-loading data-loading-target="#schema-output">
+    <div class="card-header">
+      <div class="min-w-0">
+        <h2 class="card-title">Sample</h2>
+        <p class="card-sub">Analyzes a random sample of documents. Nested objects are expanded into dotted paths up to 4 levels deep.</p>
+      </div>
+    </div>
+    <div class="card-body grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-start">
+      <div class="field">
+        <label for="schema-filter" class="label">Filter <span class="font-normal text-muted">(optional)</span></label>
+        <input id="schema-filter" name="filter" value="{{$d.Filter}}" class="input font-mono text-[13px]" placeholder='{"status": "active"}' spellcheck="false" autocomplete="off"{{if $d.Error}} aria-invalid="true" aria-describedby="schema-error"{{end}}>
+        <p class="hint">Only documents matching this query are sampled.</p>
+      </div>
+      <div class="field">
+        <label for="schema-size" class="label">Sample size</label>
+        <select id="schema-size" name="size" class="select sm:w-36">
+          {{range $d.Sizes}}<option value="{{.}}"{{if eq . $d.Size}} selected{{end}}>{{num .}} docs</option>{{end}}
+        </select>
+      </div>
+      <div class="grid gap-2">
+        <span class="label invisible hidden sm:block" aria-hidden="true">Analyze</span>
+        <button type="submit" class="btn btn-primary">{{template "icon" "play"}}Analyze</button>
+      </div>
+    </div>
+    {{with $d.Error}}
+    <div class="px-5 pb-5 sm:px-6 sm:pb-6">
+      <div id="schema-error" role="alert" class="alert alert-error">
+        {{template "icon" "alert"}}
+        <p class="min-w-0 break-words whitespace-pre-wrap">{{.}}</p>
+      </div>
+    </div>
+    {{end}}
+  </form>
+
+  {{if not $d.Error}}
+  <div id="schema-output" class="grid gap-4 md:gap-6">
+    {{if $d.Rows}}
+    <div class="stagger grid grid-cols-1 gap-4 sm:grid-cols-2 md:gap-6">
+      {{template "stat" (dict "Label" "Documents sampled" "Value" (num $d.Sampled) "Sub" (or (and (ne $d.Info.Type "view") (printf "of %s in the collection" (num $d.Info.Count))) "from the view's output") "Icon" "layers")}}
+      {{template "stat" (dict "Label" "Field paths" "Value" (num (len $d.Rows)) "Sub" "including nested paths" "Icon" "braces")}}
+    </div>
+
+    <section class="card overflow-hidden" aria-labelledby="schema-fields-title">
+      <div class="card-header flex-wrap gap-3">
+        <div class="min-w-0">
+          <h2 id="schema-fields-title" class="card-title">Fields</h2>
+          <p class="card-sub">Presence is the share of sampled documents that contain the field.</p>
+        </div>
+        <div class="relative w-full sm:w-64">
+          <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-faint">{{template "icon" "search"}}</span>
+          <input type="search" class="input pl-9" placeholder="Find a field" aria-label="Find a field" data-filter-target="#schema-rows">
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="table-base">
+          <thead>
+            <tr>
+              <th>Field</th>
+              <th>Presence</th>
+              <th>Types</th>
+              <th>Sample values</th>
+            </tr>
+          </thead>
+          <tbody id="schema-rows">
+            {{range $d.Rows}}
+            <tr>
+              <td class="font-mono text-[13px] whitespace-nowrap">
+                <div class="{{if eq .Depth 1}}pl-4{{else if eq .Depth 2}}pl-8{{else if ge .Depth 3}}pl-12{{end}}">
+                  {{if .Depth}}<span class="text-faint" aria-hidden="true">└ </span>{{end}}<span class="text-faint">{{.Parent}}</span><span class="font-medium text-fg">{{.Leaf}}</span>
+                </div>
+              </td>
+              <td class="whitespace-nowrap">
+                <div class="flex items-center gap-3">
+                  <div class="h-2 w-28 overflow-hidden rounded-full bg-bg-subtle ring-1 ring-border ring-inset" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{.Percent}}" aria-label="Presence of {{.Path}}">
+                    <div class="h-full rounded-full bg-accent" style="width: {{.Percent}}%"></div>
+                  </div>
+                  <span class="text-xs font-medium tabular-nums">{{pct .Percent}}</span>
+                </div>
+                <div class="mt-1 text-[11px] text-faint tabular-nums">{{num .Count}} of {{num $d.Sampled}} docs</div>
+              </td>
+              <td>
+                <div class="flex flex-wrap gap-1">
+                  {{range .Types}}
+                  <span class="badge {{template "schema.badge" .Type}} gap-1 font-mono" title="{{num .Count}} values">{{.Type}}<span class="opacity-70">{{pct .Percent}}</span></span>
+                  {{end}}
+                </div>
+              </td>
+              <td class="max-w-sm">
+                <div class="flex flex-col gap-0.5 py-1">
+                  {{range .Samples}}<span class="block truncate font-mono text-xs text-muted" title="{{.}}">{{truncate . 60}}</span>{{else}}<span class="text-faint">—</span>{{end}}
+                </div>
+              </td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    {{else if $d.Filter}}
+    {{template "empty" (dict "Title" "No matching documents" "Text" "Nothing matched this filter. Loosen it or clear it to analyze the whole collection." "Icon" "filter")}}
+    {{else}}
+    {{template "empty" (dict "Title" "Nothing to analyze yet" "Text" "This collection has no documents. Insert or import some, then come back to see their structure." "Icon" "collection")}}
+    {{end}}
+  </div>
+  {{end}}
+</div>
+{{end}}
+
+{{define "schema.badge"}}{{if eq . "string"}}badge-green{{else if eq . "int" "long" "double" "decimal"}}badge-blue{{else if eq . "objectId" "date" "timestamp"}}badge-amber{{else if eq . "bool"}}badge-accent{{else}}badge-gray{{end}}{{end}}

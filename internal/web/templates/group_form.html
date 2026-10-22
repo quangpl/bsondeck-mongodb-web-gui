@@ -1,0 +1,213 @@
+{{define "content"}}
+{{$f := .Data}}
+<div class="grid gap-4 md:gap-6">
+  <div class="grid content-start gap-4 md:gap-6">
+    {{if $f.Error}}
+    <div role="alert" class="alert alert-error">
+      {{template "icon" "alert"}}
+      <span>{{$f.Error}}</span>
+    </div>
+    {{end}}
+
+    {{if not $f.Conns}}
+    <div class="alert alert-info">
+      {{template "icon" "info"}}
+      <span>No connections yet. Permissions can still target <code class="code">*</code> (all connections), or <a href="/admin/connections/new" class="link">add a connection</a> first to scope them.</span>
+    </div>
+    {{end}}
+
+    <form method="post" action="{{if $f.IsNew}}/admin/groups{{else}}/admin/groups/{{$f.ID}}{{end}}" class="grid gap-4 md:gap-6" data-loading>
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Details</h2>
+            <p class="card-sub">Shown to admins when assigning groups to users.</p>
+          </div>
+          {{with $f.Group}}<p class="hidden text-xs text-muted sm:block">Created {{date .CreatedAt}} · Updated {{ago .UpdatedAt}}</p>{{end}}
+        </div>
+        <div class="card-body grid gap-5 md:grid-cols-2">
+          <div class="field">
+            <label class="label" for="group-name">Name</label>
+            <input class="input" id="group-name" name="name" value="{{$f.Name}}" required maxlength="64" autocomplete="off" {{if $f.IsNew}}autofocus{{end}} placeholder="Shop read-only">
+            <p class="hint">Up to 64 characters, unique across groups.</p>
+          </div>
+          <div class="field">
+            <label class="label" for="group-description">Description</label>
+            <input class="input" id="group-description" name="description" value="{{$f.Description}}" autocomplete="off" placeholder="Support team, read access to orders">
+            <p class="hint">Optional. Who this group is for.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="card @container">
+        <div class="card-header flex-wrap gap-3">
+          <div>
+            <h2 class="card-title">Permissions</h2>
+            <p class="card-sub">Each row grants a MongoDB role on a database, or one collection of it.</p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm active:scale-[0.98]" data-clone-template="#group-grant-tpl" data-clone-into="#group-grants">
+            {{template "icon" "plus"}}
+            Add permission
+          </button>
+        </div>
+        <div class="hidden gap-x-2 border-b border-border bg-bg-subtle px-5 py-2.5 text-xs font-medium text-muted sm:px-6 @min-[68rem]:grid @min-[68rem]:grid-cols-[repeat(12,minmax(0,1fr))_2.5rem]">
+          <span class="col-span-4">Connection</span><span class="col-span-3">Database</span><span class="col-span-3">Collection</span><span class="col-span-2">Role</span><span></span>
+        </div>
+        <div id="group-grants" class="divide-y divide-border">
+          <p class="hidden px-5 py-10 text-center text-sm text-muted only:block sm:px-6">No permissions yet. Members of this group won't see any connection.<br>Select <span class="font-medium text-fg">Add permission</span> to grant access.</p>
+          {{range $f.Grants}}{{template "group_form.grant" (dict "G" . "Conns" $f.Conns "Roles" $f.Roles)}}{{end}}
+        </div>
+        <template id="group-grant-tpl">{{template "group_form.grant" (dict "G" $f.Blank "Conns" $f.Conns "Roles" $f.Roles)}}</template>
+        <p class="border-t border-border px-5 py-3 text-xs text-muted sm:px-6">
+          Use <code class="code">*</code> as the database to cover every database on the connection. Leave the collection empty to cover the whole database.
+        </p>
+      </section>
+
+      <div class="flex flex-wrap items-center justify-end gap-2">
+        <a href="/admin/groups" class="btn btn-ghost">Cancel</a>
+        <button type="submit" class="btn btn-primary active:scale-[0.98]">{{if $f.IsNew}}Create group{{else}}Save changes{{end}}</button>
+      </div>
+    </form>
+
+    <details class="card group/ref">
+      <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 sm:px-6 [&::-webkit-details-marker]:hidden">
+        <span>
+          <span class="card-title block">Role reference</span>
+          <span class="card-sub block">What each role allows, using MongoDB's built-in role semantics.</span>
+        </span>
+        <span class="text-muted transition-transform group-open/ref:rotate-180">{{template "icon" "chevron-down"}}</span>
+      </summary>
+      <div class="border-t border-border">
+        <div class="grid gap-3 p-5 sm:grid-cols-2 sm:p-6">
+          {{range $f.Roles}}
+          <div class="rounded-xl border border-border p-4">
+            <div class="flex items-center gap-2"><span class="text-sm font-medium">{{.Label}}</span><code class="code text-xs text-muted">{{.Role}}</code></div>
+            <p class="hint mt-1">{{.Description}}</p>
+          </div>
+          {{end}}
+        </div>
+        <div class="overflow-x-auto border-t border-border">
+          <table class="table-base">
+            <thead>
+              <tr>
+                <th>Action</th>
+                {{range $f.Roles}}<th class="text-center">{{.Label}}</th>{{end}}
+              </tr>
+            </thead>
+            <tbody>
+              {{range $f.Matrix}}
+              <tr>
+                <td><code class="code">{{.Action}}</code></td>
+                {{range .Allowed}}
+                <td class="text-center">
+                  {{if .}}<span class="inline-flex text-success" role="img" aria-label="Allowed">{{template "icon" (dict "Name" "check" "Class" "size-4")}}</span>{{else}}<span class="text-faint" aria-label="Not allowed">–</span>{{end}}
+                </td>
+                {{end}}
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </details>
+  </div>
+
+  <aside class="grid content-start items-start gap-4 md:gap-6 lg:grid-cols-2">
+    {{if $f.Group}}
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Members</h2>
+          <p class="card-sub">{{len $f.Members}} {{if eq (len $f.Members) 1}}user has{{else}}users have{{end}} this group.</p>
+        </div>
+        <span class="text-muted">{{template "icon" "users"}}</span>
+      </div>
+      {{if $f.Members}}
+      <ul class="stagger divide-y divide-border">
+        {{range $f.Members}}
+        <li>
+          <a href="/admin/users/{{.ID}}" class="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-hover sm:px-6">
+            <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-bg-subtle text-xs font-medium text-muted ring-1 ring-border" aria-hidden="true">{{initials .Username}}</span>
+            <span class="min-w-0 flex-1 truncate text-sm font-medium">{{.Username}}</span>
+            {{if .Disabled}}<span class="badge badge-red">Disabled</span>{{else if .IsAdmin}}<span class="badge badge-accent">Admin</span>{{end}}
+            <span class="text-faint">{{template "icon" "chevron-right"}}</span>
+          </a>
+        </li>
+        {{end}}
+      </ul>
+      {{else}}
+      <div class="card-body">
+        <p class="text-sm text-muted">Nobody is in this group yet. Open a user in <a href="/admin/users" class="link">Users</a> and tick this group.</p>
+      </div>
+      {{end}}
+    </section>
+
+    <section class="card border-danger/40">
+      <div class="card-header border-danger/30">
+        <h2 class="card-title text-danger">Danger zone</h2>
+      </div>
+      <div class="card-body grid gap-4">
+        <div>
+          <p class="text-sm font-medium">Delete this group</p>
+          <p class="hint mt-1">Removes the group from every member. This can't be undone.</p>
+        </div>
+        <form method="post" action="/admin/groups/{{$f.ID}}/delete" data-confirm="Delete group {{$f.Group.Name}}?" data-confirm-detail="Members lose the access this group grants." data-confirm-danger>
+          <button type="submit" class="btn btn-danger w-full active:scale-[0.98] sm:w-auto">
+            {{template "icon" "trash"}}
+            Delete group
+          </button>
+        </form>
+      </div>
+    </section>
+    {{else}}
+    <section class="card">
+      <div class="card-header">
+        <h2 class="card-title">How groups work</h2>
+        <span class="text-muted">{{template "icon" "info"}}</span>
+      </div>
+      <div class="card-body">
+        <ol class="grid gap-4 text-sm">
+          <li class="flex gap-3"><span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-xs font-medium text-accent">1</span><span class="text-muted">Add one row per connection and database the group needs. Pick <span class="text-fg">All connections</span> to apply a row everywhere.</span></li>
+          <li class="flex gap-3"><span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-xs font-medium text-accent">2</span><span class="text-muted">Save, then open each user and tick the groups they belong to.</span></li>
+          <li class="flex gap-3"><span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-xs font-medium text-accent">3</span><span class="text-muted">Users get the combined access of all their groups. Admins always have full access.</span></li>
+        </ol>
+      </div>
+    </section>
+    {{end}}
+  </aside>
+</div>
+{{end}}
+
+{{define "group_form.grant"}}{{$cur := .G.Conn}}{{$role := .G.Role}}
+<div class="grid grid-cols-2 gap-3 px-5 py-4 sm:px-6 @min-[68rem]:grid-cols-[repeat(12,minmax(0,1fr))_2.5rem] @min-[68rem]:items-center @min-[68rem]:gap-x-2 @min-[68rem]:py-3" data-grant-row>
+  <label class="field col-span-2 @min-[68rem]:col-span-4">
+    <span class="label @min-[68rem]:sr-only">Connection</span>
+    {{$known := eq $cur "*"}}{{range .Conns}}{{if eq .ID $cur}}{{$known = true}}{{end}}{{end}}
+    <select class="select" name="grant_conn" data-conn-select>
+      <option value="*" {{if eq $cur "*"}}selected{{end}}>All connections</option>
+      {{range .Conns}}<option value="{{.ID}}" {{if eq .ID $cur}}selected{{end}}>{{.Name}}</option>{{end}}
+      {{if not $known}}<option value="{{$cur}}" selected>Choose a connection</option>{{end}}
+    </select>
+  </label>
+  <label class="field @min-[68rem]:col-span-3">
+    <span class="label @min-[68rem]:sr-only">Database</span>
+    <input class="input font-mono placeholder:font-sans" name="grant_db" value="{{.G.DB}}" placeholder="Database or *" autocomplete="off" autocapitalize="none" spellcheck="false" data-db-input>
+  </label>
+  <label class="field @min-[68rem]:col-span-3">
+    <span class="label @min-[68rem]:sr-only">Collection</span>
+    <input class="input font-mono placeholder:font-sans" name="grant_coll" value="{{.G.Collection}}" placeholder="All collections" autocomplete="off" autocapitalize="none" spellcheck="false">
+  </label>
+  {{/* Role + remove share the last row when stacked; "contents" lets both join the 12-col grid when wide. */}}
+  <div class="col-span-2 flex items-end gap-2 @min-[68rem]:contents">
+    <label class="field min-w-0 flex-1 @min-[68rem]:col-span-2">
+      <span class="label @min-[68rem]:sr-only">Role</span>
+      <select class="select" name="grant_role">
+        {{range .Roles}}<option value="{{.Role}}" {{if eq .Role $role}}selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+    </label>
+    <button type="button" class="btn btn-ghost btn-icon mb-0.5 @min-[68rem]:mb-0" data-remove-closest="[data-grant-row]" aria-label="Remove permission" title="Remove permission">
+      {{template "icon" "x"}}
+    </button>
+  </div>
+</div>
+{{end}}

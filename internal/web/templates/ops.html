@@ -1,0 +1,88 @@
+{{define "actions"}}{{$p := print (connURL .CurrentConn) "/ops"}}
+<div class="flex flex-wrap items-center gap-2">
+  <div class="segmented" role="group" aria-label="Filter operations">
+    <a href="{{$p}}" class="segmented-item {{if not .Data.Idle}}is-active{{end}}" {{if not .Data.Idle}}aria-current="true"{{end}}>Active only</a>
+    <a href="{{$p}}?idle=1" class="segmented-item {{if .Data.Idle}}is-active{{end}}" {{if .Data.Idle}}aria-current="true"{{end}}>Include idle</a>
+  </div>
+  <a href="{{$p}}{{if .Data.Idle}}?idle=1{{end}}" class="btn btn-secondary active:scale-[0.98]">
+    {{template "icon" "refresh"}}
+    Refresh
+  </a>
+</div>
+{{end}}
+
+{{define "content"}}
+{{$d := .Data}}{{$kill := print (connURL .CurrentConn) "/ops/kill"}}
+<section class="card overflow-hidden">
+  <div class="card-header flex-wrap gap-2">
+    <div>
+      <h2 class="card-title">{{if $d.Idle}}All operations{{else}}Active operations{{end}}</h2>
+      <p class="card-sub">
+        {{len $d.Ops}} {{if eq (len $d.Ops) 1}}operation{{else}}operations{{end}}{{if $d.Idle}} · {{$d.Active}} active{{end}}
+      </p>
+    </div>
+    <span class="stat-icon bg-accent-soft text-accent">{{template "icon" (dict "Name" "activity" "Class" "size-5")}}</span>
+  </div>
+  {{if $d.Ops}}
+  <div class="overflow-x-auto">
+    <table class="table-base">
+      <thead>
+        <tr>
+          <th>Op ID</th>
+          <th>Type</th>
+          <th>Namespace</th>
+          <th>Client</th>
+          <th class="text-right">Running</th>
+          <th>Description</th>
+          <th>Plan</th>
+          <th>Command</th>
+          <th class="text-right"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody class="stagger">
+        {{range $d.Ops}}
+        <tr class="align-top">
+          <td><code class="code whitespace-nowrap">{{.OpID}}</code></td>
+          <td>
+            <div class="flex items-center gap-1.5 whitespace-nowrap">
+              <span class="size-1.5 shrink-0 rounded-full {{if .Active}}bg-success{{else}}bg-faint{{end}}" aria-hidden="true"></span>
+              <span>{{if .Type}}{{.Type}}{{else}}<span class="text-faint">—</span>{{end}}</span>
+              {{if not .Active}}<span class="badge badge-gray">Idle</span>{{end}}
+            </div>
+          </td>
+          <td>{{if .NS}}<code class="code whitespace-nowrap">{{.NS}}</code>{{else}}<span class="text-faint">—</span>{{end}}</td>
+          <td>{{if .Client}}<code class="code whitespace-nowrap text-muted">{{.Client}}</code>{{else}}<span class="text-faint">—</span>{{end}}</td>
+          <td class="text-right tabular-nums whitespace-nowrap {{if ge .SecsRunning 10}}font-medium text-warning{{end}}">{{num .SecsRunning}}s</td>
+          <td class="max-w-48 truncate text-muted" title="{{.Desc}}">{{.Desc}}</td>
+          <td class="max-w-48 truncate text-muted" title="{{.Plan}}">{{if .Plan}}{{.Plan}}{{else}}<span class="text-faint">—</span>{{end}}</td>
+          <td class="min-w-56 max-w-md py-2.5">
+            {{if .Command}}
+            <details class="group/cmd">
+              <summary class="cursor-pointer list-none truncate font-mono text-xs text-muted hover:text-fg [&::-webkit-details-marker]:hidden">{{truncate .Command 60}}</summary>
+              <pre class="code mt-2 max-h-80 overflow-auto rounded-lg border border-border bg-bg-subtle p-3 text-xs" data-json-highlight>{{.Command}}</pre>
+            </details>
+            {{else}}<span class="text-faint">—</span>{{end}}
+          </td>
+          <td class="text-right">
+            <form method="post" action="{{$kill}}" data-confirm="Kill operation {{.OpID}}{{if .NS}} on {{.NS}}{{end}}?" data-confirm-danger>
+              <input type="hidden" name="opid" value="{{.OpID}}">
+              {{if $d.Idle}}<input type="hidden" name="idle" value="1">{{end}}
+              <button type="submit" class="btn btn-danger-soft btn-sm active:scale-[0.98]">Kill</button>
+            </form>
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <div class="card-body">
+    {{if $d.Idle}}
+    {{template "empty" (dict "Title" "No operations" "Text" "The server reported no operations, including idle connections." "Icon" "activity")}}
+    {{else}}
+    {{template "empty" (dict "Title" "No active operations" "Text" "Nothing is running right now. Include idle connections to see every open operation." "Icon" "activity" "ActionURL" (print (connURL .CurrentConn) "/ops?idle=1") "ActionLabel" "Include idle")}}
+    {{end}}
+  </div>
+  {{end}}
+</section>
+{{end}}

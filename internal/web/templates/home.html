@@ -1,0 +1,104 @@
+{{define "actions"}}
+{{if .Data.Admin}}
+{{if .Data.Cards}}
+<a href="/admin/connections" class="btn btn-secondary">{{template "icon" "settings"}}Manage</a>
+{{end}}
+<a href="/admin/connections/new" class="btn btn-primary">{{template "icon" "plus"}}Add connection</a>
+{{end}}
+{{end}}
+
+{{define "content"}}
+{{$d := .Data}}
+{{if not $d.Cards}}
+  {{if $d.Admin}}
+  {{template "empty" (dict "Title" "Add your first connection" "Text" "MongoView has no MongoDB connections yet. Add a connection string, test it, then grant it to a group so users can browse it." "Icon" "plug" "ActionURL" "/admin/connections/new" "ActionLabel" "Add connection")}}
+  {{else}}
+  {{template "empty" (dict "Title" "Nothing to open yet" "Text" "No connections have been shared with you yet. Ask an administrator to add you to a group." "Icon" "lock")}}
+  {{end}}
+{{else}}
+<div class="grid gap-4 md:gap-6">
+  <section class="card" aria-label="Overview">
+    <div class="grid divide-y divide-border md:grid-cols-3 md:divide-x md:divide-y-0">
+      <div class="flex items-center gap-3 px-5 py-4 sm:px-6">
+        <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-bg-subtle text-fg ring-1 ring-border ring-inset">{{template "icon" "plug"}}</span>
+        <div class="min-w-0">
+          <p class="text-xs text-muted">Connections</p>
+          <p class="flex min-w-0 items-baseline gap-2"><span class="text-xl font-semibold tracking-tight text-fg tabular-nums">{{len $d.Cards}}</span><span class="truncate text-xs text-muted">{{$d.Reachable}} reachable right now</span></p>
+        </div>
+      </div>
+      <div class="flex items-center gap-3 px-5 py-4 sm:px-6">
+        <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-bg-subtle text-fg ring-1 ring-border ring-inset">{{template "icon" "database"}}</span>
+        <div class="min-w-0">
+          <p class="text-xs text-muted">Databases</p>
+          <p class="flex min-w-0 items-baseline gap-2"><span class="text-xl font-semibold tracking-tight text-fg tabular-nums">{{$d.Databases}}</span><span class="truncate text-xs text-muted" title="Visible to you across reachable connections">Visible to you across reachable connections</span></p>
+        </div>
+      </div>
+      <div class="flex items-center gap-3 px-5 py-4 sm:px-6">
+        {{if $d.Unreachable}}
+        <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-danger-soft text-danger">{{template "icon" "alert"}}</span>
+        <div class="min-w-0">
+          <p class="text-xs text-muted">Unreachable</p>
+          <p class="flex min-w-0 items-baseline gap-2"><span class="text-xl font-semibold tracking-tight text-danger tabular-nums">{{$d.Unreachable}}</span><span class="truncate text-xs text-muted">Check the error on each card</span></p>
+        </div>
+        {{else}}
+        <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">{{template "icon" "activity"}}</span>
+        <div class="min-w-0">
+          <p class="text-xs text-muted">Status</p>
+          <p class="flex min-w-0 items-baseline gap-2"><span class="shrink-0 text-xl font-semibold tracking-tight text-fg">All online</span><span class="truncate text-xs text-muted" title="Every connection answered within 3 seconds">Every connection answered within 3 seconds</span></p>
+        </div>
+        {{end}}
+      </div>
+    </div>
+  </section>
+
+  <section aria-label="Connections">
+    <ul class="stagger grid gap-4 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
+      {{range $d.Cards}}
+      <li class="card flex flex-col">
+        <div class="flex items-start justify-between gap-3 px-5 pt-5 sm:px-6 sm:pt-6">
+          <div class="flex min-w-0 items-center gap-3">
+            <span class="stat-icon shrink-0 {{if .Reachable}}bg-accent-soft text-accent{{else}}bg-danger-soft text-danger{{end}}">{{template "icon" (dict "Name" "database" "Class" "size-5")}}</span>
+            <div class="min-w-0">
+              <h2 class="truncate text-base font-semibold text-fg"><a href="{{connURL .Ref.ID}}" class="hover:underline">{{.Ref.Name}}</a></h2>
+              <p class="truncate font-mono text-xs text-muted">{{if .Host}}{{.Host}}{{else if .Reachable}}Host not reported{{else}}Not connected{{end}}</p>
+            </div>
+          </div>
+          {{template "connBadge" .Ref}}
+        </div>
+
+        {{if .Description}}<p class="line-clamp-2 px-5 pt-3 text-sm text-muted sm:px-6">{{.Description}}</p>{{end}}
+
+        <dl class="mt-auto grid grid-cols-2 gap-4 px-5 py-4 text-sm sm:px-6">
+          <div>
+            <dt class="section-label">Version</dt>
+            <dd class="mt-1 font-mono text-fg">{{if .Version}}{{.Version}}{{else}}<span class="text-faint">Unknown</span>{{end}}</dd>
+          </div>
+          <div>
+            <dt class="section-label">Databases</dt>
+            <dd class="mt-1 text-fg">{{if .DBKnown}}{{num .DBCount}}{{else}}<span class="text-faint">Unknown</span>{{end}}</dd>
+          </div>
+        </dl>
+
+        {{if not .Reachable}}
+        <p class="mx-5 mb-4 line-clamp-2 rounded-lg bg-danger-soft px-3 py-2 text-xs text-danger sm:mx-6" title="{{.Error}}">{{truncate .Error 180}}</p>
+        {{end}}
+
+        <div class="flex items-center justify-between gap-3 border-t border-border px-5 py-3 sm:px-6">
+          {{if .Reachable}}
+          <span class="flex items-center gap-2 text-xs font-medium text-success">
+            <span class="size-2 rounded-full bg-success motion-safe:animate-pulse" aria-hidden="true"></span>Online
+          </span>
+          {{else}}
+          <span class="flex items-center gap-2 text-xs font-medium text-danger">
+            <span class="size-2 rounded-full bg-danger" aria-hidden="true"></span>Unreachable
+          </span>
+          {{end}}
+          <a href="{{connURL .Ref.ID}}" class="btn btn-sm {{if .Reachable}}btn-primary{{else}}btn-secondary{{end}}">Open{{template "icon" "chevron-right"}}</a>
+        </div>
+      </li>
+      {{end}}
+    </ul>
+  </section>
+</div>
+{{end}}
+{{end}}

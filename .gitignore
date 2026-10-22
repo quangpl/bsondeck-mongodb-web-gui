@@ -1,0 +1,41 @@
+# Build output
+bin/
+dist/
+node_modules/
+
+# Local data directory (users, sessions, connection strings)
+data/
+
+# Local environment and logs
+.env
+.env.*
+*.log
+
+# Test coverage
+coverage.*
+*.coverprofile
+*.out
+
+# macOS
+.DS_Store
+._*
+
+# AI assistant files
+AGENTS.md
+CLAUDE.md
+CLAUDE.local.md
+GEMINI.md
+*.ai.md
+.claude/
+.cursor/
+.cursorrules
+.windsurfrules
+.windsurf/
+.github/copilot-instructions.md
+.aider*
+.continue/
+.codeium/
+.omp/
+.roo/
+.clinerules
+.ai/

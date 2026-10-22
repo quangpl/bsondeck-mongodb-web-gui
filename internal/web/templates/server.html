@@ -1,0 +1,135 @@
+{{define "actions"}}
+<a href="{{connURL .CurrentConn}}/server" class="btn btn-secondary active:scale-[0.98]">
+  {{template "icon" "refresh"}}
+  Refresh
+</a>
+{{end}}
+
+{{define "content"}}
+{{$d := .Data}}{{$i := $d.Info}}
+<div class="grid grid-cols-12 gap-4 md:gap-6">
+  <div class="stagger col-span-12 grid grid-cols-1 gap-4 sm:grid-cols-2 md:gap-6 xl:col-span-8">
+    {{template "stat" (dict "Label" "Version" "Value" (printf "MongoDB %s" $i.Version) "Sub" (printf "Storage engine: %s" (or $i.StorageEngine "unknown")) "Icon" "database")}}
+    {{template "stat" (dict "Label" "Uptime" "Value" (or $d.Uptime "—") "Sub" (printf "Process: %s" (or $i.Process "unknown")) "Icon" "clock")}}
+    {{template "stat" (dict "Label" "Resident memory" "Value" (printf "%s MB" (num $i.MemResidentMB)) "Sub" (printf "%s MB virtual" (num $i.MemVirtualMB)) "Icon" "layers")}}
+    {{template "stat" (dict "Label" "Network traffic" "Value" (bytes $i.NetworkInBytes) "Sub" (printf "in · %s out" (bytes $i.NetworkOutBytes)) "Icon" "activity")}}
+  </div>
+
+  <section class="card col-span-12 flex flex-col xl:col-span-4">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">Connections</h2>
+        <p class="card-sub">{{if $d.ConnPct}}{{$d.ConnPct}} of capacity in use{{else}}Capacity not reported{{end}}</p>
+      </div>
+      <span class="stat-icon bg-accent-soft text-accent">{{template "icon" (dict "Name" "plug" "Class" "size-5")}}</span>
+    </div>
+    <div class="card-body flex flex-1 flex-col justify-between gap-5">
+      <div class="flex items-baseline gap-2">
+        <span class="text-4xl font-semibold tracking-tight tabular-nums">{{num $i.Connections}}</span>
+        <span class="text-sm text-muted">open now</span>
+      </div>
+      <div class="grid gap-2">
+        <div class="flex gap-0.5" role="img" aria-label="{{or $d.ConnPct "Unknown share"}} of connections in use">
+          {{range $d.ConnBar}}<span class="h-2.5 flex-1 rounded-[3px] {{if .}}bg-accent{{else}}bg-bg-subtle ring-1 ring-border ring-inset{{end}}"></span>{{end}}
+        </div>
+        <dl class="flex justify-between text-xs text-muted">
+          <div><dt class="sr-only">Available</dt><dd>{{num $i.AvailableConnections}} available</dd></div>
+          <div><dt class="sr-only">Maximum</dt><dd>{{num $d.ConnTotal}} max</dd></div>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <section class="card col-span-12 overflow-hidden xl:col-span-7">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">Operation counters</h2>
+        <p class="card-sub">Totals since server start</p>
+      </div>
+    </div>
+    {{if $d.Counters}}
+    <div class="overflow-x-auto">
+      <table class="table-base">
+        <thead><tr><th>Operation</th><th class="w-1/2">Share</th><th class="text-right">Count</th></tr></thead>
+        <tbody>
+          {{range $d.Counters}}
+          <tr>
+            <td><code class="code">{{.Name}}</code></td>
+            <td>
+              <div class="h-1.5 w-full overflow-hidden rounded-full bg-bg-subtle" role="img" aria-label="{{pct .Pct}} of operations">
+                <div class="h-full rounded-full bg-accent" style="width: {{.Pct}}%"></div>
+              </div>
+            </td>
+            <td class="text-right tabular-nums">{{num .Count}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <div class="card-body">
+      {{template "empty" (dict "Title" "No counters available" "Text" "The connection's MongoDB user may not be allowed to run serverStatus." "Icon" "activity")}}
+    </div>
+    {{end}}
+  </section>
+
+  <section class="card col-span-12 xl:col-span-5">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">Instance</h2>
+        <p class="card-sub">{{if $i.ReplicaSet}}Replica set member{{else}}Standalone server{{end}}</p>
+      </div>
+      <span class="stat-icon bg-bg-subtle text-muted">{{template "icon" (dict "Name" "server" "Class" "size-5")}}</span>
+    </div>
+    <dl class="card-body grid gap-4 text-sm">
+      <div class="grid gap-1">
+        <dt class="section-label">Host</dt>
+        <dd><code class="code break-all">{{or $i.Host "—"}}</code></dd>
+      </div>
+      <div class="divider"></div>
+      <div class="flex items-center justify-between gap-3">
+        <dt class="text-muted">Topology</dt>
+        <dd>{{if $i.ReplicaSet}}<code class="code">{{$i.ReplicaSet}}</code>{{else}}<span class="badge badge-gray">Standalone</span>{{end}}</dd>
+      </div>
+      {{if $i.ReplicaSet}}
+      <div class="flex items-center justify-between gap-3">
+        <dt class="text-muted">Member role</dt>
+        <dd>{{if $i.IsWritablePrimary}}<span class="badge badge-green">Primary</span>{{else}}<span class="badge badge-amber">Secondary</span>{{end}}</dd>
+      </div>
+      {{end}}
+      <div class="flex items-center justify-between gap-3">
+        <dt class="text-muted">Storage engine</dt>
+        <dd>{{or $i.StorageEngine "—"}}</dd>
+      </div>
+    </dl>
+  </section>
+
+  <details class="card group col-span-12">
+    <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 sm:px-6 [&::-webkit-details-marker]:hidden">
+      <span>
+        <span class="card-title block">Raw serverStatus</span>
+        <span class="card-sub block">Full output of the serverStatus command.</span>
+      </span>
+      <span class="text-muted transition-transform group-open:rotate-180">{{template "icon" "chevron-down"}}</span>
+    </summary>
+    <div class="border-t border-border">
+      {{if $d.StatusErr}}
+      <div class="card-body">
+        <div role="alert" class="alert alert-error">
+          {{template "icon" "alert"}}
+          <span class="min-w-0 break-words">serverStatus unavailable: {{$d.StatusErr}}</span>
+        </div>
+      </div>
+      {{else}}
+      <div class="flex justify-end border-b border-border px-5 py-2 sm:px-6">
+        <button type="button" class="btn btn-ghost btn-sm" data-copy="{{$d.StatusJSON}}">
+          {{template "icon" "copy"}}
+          Copy
+        </button>
+      </div>
+      <pre class="code max-h-[70vh] overflow-auto p-5 text-xs leading-relaxed sm:p-6" data-json-highlight>{{$d.StatusJSON}}</pre>
+      {{end}}
+    </div>
+  </details>
+</div>
+{{end}}

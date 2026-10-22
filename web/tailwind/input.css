@@ -1,0 +1,405 @@
+@import "tailwindcss";
+
+@source "../../internal/web/templates";
+@source "../../internal/web/static/*.js";
+
+@custom-variant dark (&:where(.dark, .dark *));
+/* Desktop icon-rail state; app.js toggles .sidebar-collapsed on <html>. Combine with lg: in markup. */
+@custom-variant collapsed (&:where(.sidebar-collapsed, .sidebar-collapsed *));
+
+/* Semantic tokens; values flip with the .dark class on <html>. */
+@theme inline {
+  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-bg: var(--mv-bg);
+  --color-bg-subtle: var(--mv-bg-subtle);
+  --color-surface: var(--mv-surface);
+  --color-hover: var(--mv-hover);
+  --color-border: var(--mv-border);
+  --color-border-strong: var(--mv-border-strong);
+  --color-fg: var(--mv-fg);
+  --color-muted: var(--mv-muted);
+  --color-faint: var(--mv-faint);
+  --color-accent: var(--mv-accent);
+  --color-accent-soft: var(--mv-accent-soft);
+  --color-accent-fg: var(--mv-accent-fg);
+  --color-success: var(--mv-success);
+  --color-success-soft: var(--mv-success-soft);
+  --color-warning: var(--mv-warning);
+  --color-warning-soft: var(--mv-warning-soft);
+  --color-danger: var(--mv-danger);
+  --color-danger-soft: var(--mv-danger-soft);
+  --color-danger-fg: var(--mv-danger-fg);
+  --color-info: var(--mv-info);
+  --color-info-soft: var(--mv-info-soft);
+}
+
+:root {
+  --mv-bg: #f8f8f9;
+  --mv-bg-subtle: #f1f1f3;
+  --mv-surface: #ffffff;
+  --mv-hover: #f4f4f5;
+  --mv-border: #e4e4e7;
+  --mv-border-strong: #d4d4d8;
+  --mv-fg: #18181b;
+  --mv-muted: #71717a;
+  --mv-faint: #8e8e98;
+  --mv-accent: #1f8a63;
+  --mv-accent-soft: #e8f4ee;
+  --mv-accent-fg: #ffffff;
+  --mv-success: #1d7a4c;
+  --mv-success-soft: #e9f6ee;
+  --mv-warning: #a75a12;
+  --mv-warning-soft: #fdf3e4;
+  --mv-danger: #c63d3d;
+  --mv-danger-soft: #fcefee;
+  --mv-danger-fg: #ffffff;
+  --mv-info: #3b67b8;
+  --mv-info-soft: #edf2fb;
+  --mv-shimmer: rgb(255 255 255 / 0.7);
+  --mv-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  color-scheme: light;
+}
+
+.dark {
+  --mv-bg: #09090b;
+  --mv-bg-subtle: #0f0f12;
+  --mv-surface: #111113;
+  --mv-hover: #1c1c1f;
+  --mv-border: #27272a;
+  --mv-border-strong: #3f3f46;
+  --mv-fg: #fafafa;
+  --mv-muted: #a1a1aa;
+  --mv-faint: #71717a;
+  --mv-accent: #3fbf8a;
+  --mv-accent-soft: #10261d;
+  --mv-accent-fg: #06180f;
+  --mv-success: #52b883;
+  --mv-success-soft: #0f2419;
+  --mv-warning: #e2a752;
+  --mv-warning-soft: #271c0b;
+  --mv-danger: #ec7474;
+  --mv-danger-soft: #2a1213;
+  --mv-danger-fg: #1d0909;
+  --mv-info: #7ea3e0;
+  --mv-info-soft: #111c2e;
+  --mv-shimmer: rgb(255 255 255 / 0.06);
+  color-scheme: dark;
+}
+
+@keyframes mv-shimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+@keyframes mv-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes mv-pop {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes mv-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@layer base {
+  html {
+    @apply bg-bg text-fg font-sans antialiased;
+    font-feature-settings: "rlig" 1, "calt" 1;
+    scrollbar-color: var(--mv-border-strong) transparent;
+  }
+  ::selection {
+    @apply bg-accent-soft text-fg;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-accent;
+  }
+}
+
+/* ---------- buttons ---------- */
+@utility btn {
+  @apply relative inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-lg px-4 text-sm font-medium whitespace-nowrap select-none disabled:pointer-events-none disabled:opacity-50;
+  transition: background-color 0.2s var(--mv-ease), border-color 0.2s var(--mv-ease), color 0.2s var(--mv-ease), box-shadow 0.2s var(--mv-ease), opacity 0.2s var(--mv-ease), transform 0.2s var(--mv-ease);
+  &:active {
+    transform: scale(0.98);
+  }
+  /* form[data-loading] marks the submitter busy: dimmed, inert, with a sweeping highlight instead of a spinner. */
+  &[aria-busy="true"] {
+    pointer-events: none;
+    opacity: 0.75;
+  }
+  &[aria-busy="true"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.28), transparent);
+    animation: mv-shimmer 1.1s var(--mv-ease) infinite;
+  }
+}
+@utility btn-primary {
+  @apply bg-accent text-accent-fg shadow-xs hover:bg-accent/90;
+}
+@utility btn-secondary {
+  @apply border border-border bg-surface text-fg shadow-xs hover:border-border-strong hover:bg-hover;
+}
+@utility btn-ghost {
+  @apply text-muted hover:bg-hover hover:text-fg;
+}
+@utility btn-danger {
+  @apply bg-danger text-danger-fg shadow-xs hover:bg-danger/90;
+}
+@utility btn-danger-soft {
+  @apply bg-danger-soft text-danger hover:bg-danger/15;
+}
+@utility btn-sm {
+  @apply h-8 rounded-md px-3 text-[13px];
+}
+@utility btn-lg {
+  @apply h-11 px-5;
+}
+@utility btn-icon {
+  @apply aspect-square px-0;
+}
+
+/* ---------- forms ---------- */
+@utility field {
+  @apply grid content-start gap-2;
+  & > .label,
+  & > .hint,
+  & > .error-text {
+    margin: 0;
+  }
+}
+@utility label {
+  @apply mb-1.5 block text-sm font-medium text-fg;
+}
+@utility hint {
+  @apply mt-1.5 text-xs leading-relaxed text-muted;
+}
+@utility error-text {
+  @apply mt-1.5 flex items-start gap-1.5 text-xs font-medium text-danger;
+}
+@utility input {
+  @apply h-11 w-full min-w-0 rounded-lg border border-border bg-surface px-3.5 text-sm text-fg shadow-xs transition-[border-color,box-shadow] duration-200 placeholder:text-faint hover:border-border-strong focus:border-accent focus:ring-4 focus:ring-accent/15 focus:outline-none disabled:cursor-not-allowed disabled:bg-bg-subtle disabled:opacity-70 aria-invalid:border-danger aria-invalid:focus:ring-danger/15;
+}
+@utility textarea {
+  @apply w-full min-w-0 rounded-lg border border-border bg-surface px-3.5 py-3 font-mono text-[13px] leading-relaxed text-fg shadow-xs transition-[border-color,box-shadow] duration-200 placeholder:text-faint hover:border-border-strong focus:border-accent focus:ring-4 focus:ring-accent/15 focus:outline-none disabled:cursor-not-allowed disabled:opacity-70 aria-invalid:border-danger;
+}
+@utility select {
+  @apply input cursor-pointer appearance-none bg-no-repeat pr-10;
+  background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" stroke="%238e8e98" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>');
+  background-position: right 0.85rem center;
+}
+@utility checkbox {
+  @apply size-4 shrink-0 cursor-pointer appearance-none rounded-[5px] border border-border-strong bg-surface bg-center bg-no-repeat align-middle transition-colors duration-150 checked:border-accent checked:bg-accent focus-visible:ring-4 focus-visible:ring-accent/20 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50;
+  &:checked {
+    background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="white" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="m4 8.5 2.5 2.5L12 5.5"/></svg>');
+    background-size: 100% 100%;
+  }
+}
+@utility radio {
+  @apply size-4 shrink-0 cursor-pointer appearance-none rounded-full border border-border-strong bg-surface align-middle transition-[border-color,border-width] duration-150 checked:border-accent focus-visible:ring-4 focus-visible:ring-accent/20 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50;
+  &:checked {
+    border-width: 5px;
+  }
+}
+
+/* ---------- cards & metrics ---------- */
+@utility card {
+  @apply rounded-2xl border border-border bg-surface shadow-[0_1px_2px_rgb(24_24_27/0.04)];
+}
+@utility card-header {
+  @apply flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4 sm:px-6;
+}
+@utility card-title {
+  @apply text-base font-semibold tracking-tight text-fg;
+}
+@utility card-sub {
+  @apply mt-0.5 text-sm text-muted;
+}
+@utility card-body {
+  @apply p-5 sm:p-6;
+}
+@utility stat-icon {
+  @apply flex size-11 shrink-0 items-center justify-center rounded-xl bg-bg-subtle text-fg ring-1 ring-border ring-inset;
+}
+
+/* ---------- badges ---------- */
+@utility badge {
+  @apply inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-xs font-medium whitespace-nowrap;
+}
+@utility badge-gray {
+  @apply bg-bg-subtle text-muted ring-1 ring-border ring-inset;
+}
+@utility badge-green {
+  @apply bg-success-soft text-success;
+}
+@utility badge-amber {
+  @apply bg-warning-soft text-warning;
+}
+@utility badge-red {
+  @apply bg-danger-soft text-danger;
+}
+@utility badge-blue {
+  @apply bg-info-soft text-info;
+}
+@utility badge-accent {
+  @apply bg-accent-soft text-accent;
+}
+
+/* ---------- alerts ---------- */
+@utility alert {
+  @apply flex items-start gap-3 rounded-xl border px-4 py-3 text-sm leading-relaxed;
+  & > svg {
+    margin-top: 0.15rem;
+  }
+}
+@utility alert-error {
+  @apply border-danger/25 bg-danger-soft text-danger;
+}
+@utility alert-success {
+  @apply border-success/25 bg-success-soft text-success;
+}
+@utility alert-warning {
+  @apply border-warning/25 bg-warning-soft text-warning;
+}
+@utility alert-info {
+  @apply border-info/25 bg-info-soft text-info;
+}
+
+/* ---------- tables ---------- */
+@utility table-base {
+  @apply w-full border-collapse text-sm;
+  & th {
+    @apply h-11 border-b border-border bg-bg-subtle/60 px-5 text-left text-xs font-medium whitespace-nowrap text-muted;
+  }
+  & td {
+    @apply h-13 border-b border-border px-5 align-middle;
+  }
+  & tbody tr:last-child td {
+    @apply border-b-0;
+  }
+  & tbody tr {
+    @apply transition-colors hover:bg-hover/60;
+  }
+}
+
+/* ---------- segmented control ---------- */
+@utility segmented {
+  @apply inline-flex items-center gap-0.5 rounded-lg bg-bg-subtle p-0.5 ring-1 ring-border ring-inset;
+}
+@utility segmented-item {
+  @apply inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-md px-3 text-[13px] font-medium whitespace-nowrap text-muted transition-colors duration-150 select-none hover:text-fg;
+  &.is-active,
+  &[aria-current],
+  &[aria-pressed="true"],
+  &:has(input:checked) {
+    @apply bg-surface text-fg shadow-xs ring-1 ring-border;
+  }
+  &:has(:focus-visible) {
+    @apply ring-2 ring-accent;
+  }
+}
+
+/* ---------- misc ---------- */
+@utility code {
+  @apply font-mono text-[13px];
+}
+@utility kbd {
+  @apply inline-flex h-5 min-w-5 items-center justify-center rounded-md border border-border bg-bg-subtle px-1.5 font-mono text-[11px] text-muted;
+}
+@utility link {
+  @apply font-medium text-accent underline-offset-4 hover:underline;
+}
+@utility section-label {
+  @apply text-[11px] font-semibold tracking-[0.08em] text-faint uppercase;
+}
+@utility divider {
+  @apply h-px w-full shrink-0 border-0 bg-border;
+}
+@utility dialog-panel {
+  @apply m-auto w-[calc(100%-2rem)] max-w-lg rounded-2xl border border-border bg-surface p-0 text-fg shadow-2xl backdrop:bg-zinc-950/50 backdrop:backdrop-blur-[2px];
+  &[open] {
+    animation: mv-pop 0.28s var(--mv-ease);
+  }
+  &[open]::backdrop {
+    animation: mv-fade 0.2s ease-out;
+  }
+}
+@utility skeleton {
+  @apply relative overflow-hidden rounded-lg bg-hover;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, var(--mv-shimmer), transparent);
+    animation: mv-shimmer 1.4s ease-in-out infinite;
+  }
+}
+@utility stagger {
+  & > * {
+    animation: mv-rise 0.5s var(--mv-ease) both;
+  }
+  & > :nth-child(2) { animation-delay: 40ms; }
+  & > :nth-child(3) { animation-delay: 80ms; }
+  & > :nth-child(4) { animation-delay: 120ms; }
+  & > :nth-child(5) { animation-delay: 160ms; }
+  & > :nth-child(6) { animation-delay: 200ms; }
+  & > :nth-child(7) { animation-delay: 240ms; }
+  & > :nth-child(8) { animation-delay: 280ms; }
+  & > :nth-child(9) { animation-delay: 320ms; }
+  & > :nth-child(10) { animation-delay: 360ms; }
+  & > :nth-child(11) { animation-delay: 400ms; }
+  & > :nth-child(n + 12) { animation-delay: 440ms; }
+}
+
+@layer components {
+  /* form[data-loading] with data-loading-target: the target is covered by a shimmering veil until navigation. */
+  .is-loading {
+    position: relative;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .is-loading::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: color-mix(in oklab, var(--mv-surface) 65%, transparent);
+  }
+  .is-loading::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    background: linear-gradient(90deg, transparent, var(--mv-shimmer), transparent);
+    animation: mv-shimmer 1.4s ease-in-out infinite;
+  }
+  [data-toast] {
+    animation: mv-pop 0.35s var(--mv-ease);
+  }
+  [data-dropdown-menu] {
+    transform-origin: top right;
+  }
+  [data-dropdown-menu]:not([hidden]) {
+    animation: mv-pop 0.18s var(--mv-ease);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .btn:active {
+    transform: none;
+  }
+}

@@ -1,0 +1,70 @@
+{{define "content"}}
+<div class="grid min-h-dvh lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
+  <section class="flex min-h-dvh flex-col px-6 py-8 sm:px-10 lg:px-16">
+    <a href="/login" class="flex w-fit items-center gap-3 text-[17px] font-semibold tracking-tight">{{template "logo"}}MongoView</a>
+
+    <div class="flex flex-1 items-center justify-center py-12">
+      <div class="stagger w-full max-w-[400px]">
+        <div>
+          <h1 class="text-3xl font-semibold tracking-tight">Sign in</h1>
+          <p class="mt-2 text-sm leading-relaxed text-muted">Use the username and password an administrator created for you.</p>
+        </div>
+
+        {{with .Data.Error}}
+        <div role="alert" class="alert alert-error mt-6">{{template "icon" "alert"}}<span>{{.}}</span></div>
+        {{end}}
+
+        <form method="post" action="/login" class="mt-8 grid gap-5" data-loading>
+          <input type="hidden" name="next" value="{{.Data.Next}}">
+          <div class="field">
+            <label class="label" for="login-username">Username</label>
+            <input class="input" id="login-username" name="username" value="{{.Data.Username}}" autocomplete="username" autocapitalize="none" spellcheck="false" required{{if not .Data.Username}} autofocus{{end}}>
+          </div>
+          <div class="field">
+            <label class="label" for="login-password">Password</label>
+            <input class="input" id="login-password" name="password" type="password" autocomplete="current-password" required{{if .Data.Username}} autofocus{{end}}>
+          </div>
+          <button type="submit" class="btn btn-primary btn-lg mt-1 w-full">Sign in</button>
+        </form>
+
+        <p class="mt-6 text-sm text-muted">Forgot your password? An administrator can reset it from the Users page.</p>
+      </div>
+    </div>
+
+    <p class="text-xs text-faint">Sessions expire automatically. Sign out on shared computers.</p>
+  </section>
+
+  <aside class="relative hidden overflow-hidden border-l border-zinc-800 bg-zinc-950 text-zinc-100 lg:flex lg:flex-col lg:justify-center lg:px-16 xl:px-24" aria-label="About MongoView">
+    <div class="pointer-events-none absolute inset-0" style="background-image: radial-gradient(rgb(250 250 250 / 0.09) 1px, transparent 1px); background-size: 22px 22px; mask-image: radial-gradient(ellipse 70% 60% at 50% 45%, black 30%, transparent 80%); -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 45%, black 30%, transparent 80%);" aria-hidden="true"></div>
+
+    <div class="relative max-w-lg">
+      <p class="section-label text-[#3fbf8a]">MongoDB console</p>
+      <h2 class="mt-4 text-4xl leading-[1.1] font-semibold tracking-tight text-balance">Every connection, database and document in one place.</h2>
+
+      <ul class="stagger mt-10 space-y-5">
+        <li class="flex gap-4">
+          <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-[#3fbf8a] ring-1 ring-zinc-800">{{template "icon" (dict "Name" "plug" "Class" "size-5")}}</span>
+          <div>
+            <p class="text-sm font-medium text-zinc-100">Multiple connections</p>
+            <p class="mt-1 text-sm leading-relaxed text-zinc-400">Administrators add production, staging and local servers once; you switch between them from the header.</p>
+          </div>
+        </li>
+        <li class="flex gap-4">
+          <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-[#3fbf8a] ring-1 ring-zinc-800">{{template "icon" (dict "Name" "shield" "Class" "size-5")}}</span>
+          <div>
+            <p class="text-sm font-medium text-zinc-100">Group-based access</p>
+            <p class="mt-1 text-sm leading-relaxed text-zinc-400">Each group grants a MongoDB role (read, readWrite, dbAdmin or dbOwner) on a connection, database or single collection.</p>
+          </div>
+        </li>
+        <li class="flex gap-4">
+          <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-[#3fbf8a] ring-1 ring-zinc-800">{{template "icon" (dict "Name" "layers" "Class" "size-5")}}</span>
+          <div>
+            <p class="text-sm font-medium text-zinc-100">Query, aggregate, index</p>
+            <p class="mt-1 text-sm leading-relaxed text-zinc-400">Filter documents, build pipelines stage by stage, sample schemas and manage indexes and validation rules.</p>
+          </div>
+        </li>
+      </ul>
+    </div>
+  </aside>
+</div>
+{{end}}

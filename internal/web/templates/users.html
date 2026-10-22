@@ -1,0 +1,92 @@
+{{define "actions"}}
+<div class="flex flex-wrap items-center gap-2">
+  <a href="/admin/groups" class="btn btn-secondary active:scale-[0.98]">
+    {{template "icon" "shield"}}
+    Manage groups
+  </a>
+  <a href="/admin/users/new" class="btn btn-primary active:scale-[0.98]">
+    {{template "icon" "plus"}}
+    New user
+  </a>
+</div>
+{{end}}
+
+{{define "content"}}
+{{$d := .Data}}
+<div class="grid gap-4 md:gap-6">
+  <section class="card overflow-hidden">
+    <div class="card-header flex-wrap gap-3">
+      <div>
+        <h2 class="card-title">All users</h2>
+        <p class="card-sub">
+          {{len $d.Users}} {{if eq (len $d.Users) 1}}account{{else}}accounts{{end}}
+          · {{$d.Admins}} {{if eq $d.Admins 1}}admin{{else}}admins{{end}}
+          {{if $d.Disabled}}· {{$d.Disabled}} disabled{{end}}
+        </p>
+      </div>
+      {{if not $d.Groups}}
+      <a href="/admin/groups/new" class="link text-sm">Create a permission group</a>
+      {{end}}
+    </div>
+    <div class="overflow-x-auto">
+      <table class="table-base">
+        <thead>
+          <tr>
+            <th>User</th>
+            <th>Role</th>
+            <th>Groups</th>
+            <th>Status</th>
+            <th>Last login</th>
+            <th>Created</th>
+            <th class="text-right"><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody class="stagger">
+          {{range $d.Users}}
+          <tr>
+            <td>
+              <div class="flex items-center gap-3">
+                <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-xs font-semibold text-accent" aria-hidden="true">{{initials .User.Username}}</span>
+                <div class="flex min-w-0 items-center gap-2">
+                  <a href="/admin/users/{{.User.ID}}" class="truncate font-medium whitespace-nowrap hover:underline">{{.User.Username}}</a>
+                  {{if .Self}}<span class="badge badge-gray">You</span>{{end}}
+                </div>
+              </div>
+            </td>
+            <td>
+              {{if .Admin}}<span class="badge badge-accent">Admin</span>{{else}}<span class="badge badge-gray">User</span>{{end}}
+            </td>
+            <td class="max-w-sm">
+              {{if .Admin}}
+              <span class="text-muted">Full access</span>
+              {{else if .Groups}}
+              <div class="flex flex-wrap items-center gap-1 py-1">
+                {{range .Groups}}<span class="badge badge-gray whitespace-nowrap">{{.}}</span>{{end}}
+              </div>
+              {{else}}
+              <span class="text-faint">No groups · no access</span>
+              {{end}}
+            </td>
+            <td>
+              {{if .User.Disabled}}
+              <span class="badge badge-red"><span class="size-1.5 rounded-full bg-danger" aria-hidden="true"></span>Disabled</span>
+              {{else}}
+              <span class="badge badge-green"><span class="size-1.5 rounded-full bg-success" aria-hidden="true"></span>Active</span>
+              {{end}}
+            </td>
+            <td class="whitespace-nowrap text-muted">{{ago .User.LastLoginAt}}</td>
+            <td class="whitespace-nowrap text-muted">{{date .User.CreatedAt}}</td>
+            <td class="text-right">
+              <a href="/admin/users/{{.User.ID}}" class="btn btn-secondary btn-sm active:scale-[0.98]">
+                {{template "icon" "edit"}}
+                Edit
+              </a>
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{{end}}

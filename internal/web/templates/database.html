@@ -1,0 +1,336 @@
+{{define "actions"}}
+{{if can .User "createCollection" .CurrentConn .CurrentDB ""}}
+{{if .Data.Collections}}
+<button type="button" class="btn btn-secondary active:scale-[0.98]" data-dialog-open="dlg-new-view">
+  {{template "icon" "view"}}
+  Create view
+</button>
+{{end}}
+<button type="button" class="btn btn-primary active:scale-[0.98]" data-dialog-open="dlg-new-coll">
+  {{template "icon" "plus"}}
+  Create collection
+</button>
+{{end}}
+{{end}}
+
+{{define "database.summary"}}
+<summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 select-none [&::-webkit-details-marker]:hidden">
+  <span>
+    <span class="block text-[13px] font-medium">{{.Title}}</span>
+    <span class="block text-xs text-muted">{{.Text}}</span>
+  </span>
+  <span class="text-faint transition-transform group-open:rotate-180">{{template "icon" "chevron-down"}}</span>
+</summary>
+{{end}}
+
+{{define "content"}}
+{{$conn := .CurrentConn}}
+{{$db := .CurrentDB}}
+{{$canCreate := can .User "createCollection" $conn $db ""}}
+
+<div class="grid gap-4 md:gap-6">
+{{with .Data.Stats}}
+<div class="grid grid-cols-12 gap-4 md:gap-6 stagger">
+  <div class="col-span-12 sm:col-span-6 xl:col-span-4">
+    {{template "stat" (dict "Label" "Documents" "Value" (num .Objects) "Sub" (print (bytes .AvgObjSize) " average size") "Icon" "braces")}}
+  </div>
+  <div class="col-span-12 sm:col-span-6 xl:col-span-2">
+    {{template "stat" (dict "Label" "Collections" "Value" (num .Collections) "Sub" (print (num .Views) (or (and (eq .Views 1) " view") " views")) "Icon" "collection")}}
+  </div>
+  <div class="col-span-12 sm:col-span-4 xl:col-span-2">
+    {{template "stat" (dict "Label" "Data size" "Value" (bytes .DataSize) "Sub" "uncompressed" "Icon" "layers")}}
+  </div>
+  <div class="col-span-12 sm:col-span-4 xl:col-span-2">
+    {{template "stat" (dict "Label" "Storage size" "Value" (bytes .StorageSize) "Sub" "on disk" "Icon" "database")}}
+  </div>
+  <div class="col-span-12 sm:col-span-4 xl:col-span-2">
+    {{template "stat" (dict "Label" "Indexes" "Value" (num .Indexes) "Sub" (print (bytes .IndexSize) " total") "Icon" "key")}}
+  </div>
+</div>
+{{end}}
+
+<section class="card min-w-0" aria-labelledby="colls-title">
+  <div class="card-header flex-wrap items-center gap-3">
+    <div class="min-w-0">
+      <h2 id="colls-title" class="card-title">Collections</h2>
+      <p class="card-sub">{{num (len .Data.Collections)}} {{if eq (len .Data.Collections) 1}}namespace{{else}}namespaces{{end}} you can access in <span class="code">{{$db}}</span></p>
+    </div>
+    {{if .Data.Collections}}
+    <div class="relative w-full sm:w-72">
+      <span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-faint">{{template "icon" "search"}}</span>
+      <input type="search" class="input pl-9" placeholder="Filter collections" aria-label="Filter collections" autocomplete="off" spellcheck="false" data-filter-target="#coll-list" data-search>
+    </div>
+    {{end}}
+  </div>
+
+  {{if .Data.Collections}}
+  <div class="overflow-x-auto">
+    <table class="table-base">
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th class="text-right!">Documents</th>
+          <th class="text-right!">Avg. size</th>
+          <th class="text-right!">Total size</th>
+          <th class="text-right!">Indexes</th>
+          <th class="text-right!">Index size</th>
+          <th class="text-right!"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody id="coll-list">
+        {{range $i, $c := .Data.Collections}}
+        {{$isView := eq .Type "view"}}
+        <tr>
+          <td class="max-w-80">
+            <a href="{{collURL $conn $db .Name}}" class="group flex min-w-0 items-center gap-3 font-medium" title="{{.Name}}">
+              <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-bg-subtle text-muted ring-1 ring-border">
+                {{if $isView}}{{template "icon" "view"}}{{else if eq .Type "timeseries"}}{{template "icon" "timeseries"}}{{else}}{{template "icon" "collection"}}{{end}}
+              </span>
+              <span class="min-w-0">
+                <span class="block truncate underline-offset-4 group-hover:underline">{{.Name}}</span>
+                {{if .ViewOn}}<span class="block truncate text-xs font-normal text-muted">on <span class="code text-xs">{{.ViewOn}}</span></span>{{end}}
+              </span>
+            </a>
+          </td>
+          <td class="whitespace-nowrap">
+            <div class="flex flex-wrap gap-1">
+              {{if $isView}}<span class="badge badge-blue">view</span>{{else if eq .Type "timeseries"}}<span class="badge badge-amber">time series</span>{{else}}<span class="badge badge-gray">collection</span>{{end}}
+              {{if .Capped}}<span class="badge badge-gray">capped</span>{{end}}
+            </div>
+          </td>
+          {{if $isView}}
+          <td class="text-right text-faint" colspan="5">computed on read</td>
+          {{else}}
+          <td class="text-right whitespace-nowrap tabular-nums">{{num .Count}}</td>
+          <td class="text-right whitespace-nowrap text-muted tabular-nums">{{bytes .AvgObjSize}}</td>
+          <td class="text-right whitespace-nowrap text-muted tabular-nums" title="Storage on disk: {{bytes .StorageSize}}">{{bytes .Size}}</td>
+          <td class="text-right whitespace-nowrap tabular-nums">{{num .Indexes}}</td>
+          <td class="text-right whitespace-nowrap text-muted tabular-nums">{{bytes .TotalIndexSize}}</td>
+          {{end}}
+          <td>
+            <div class="flex justify-end gap-1">
+              {{if and (eq .Type "collection") (can $.User "renameCollectionSameDB" $conn $db .Name)}}
+              <button type="button" class="btn btn-ghost btn-sm active:scale-[0.98]" data-dialog-open="dlg-rename-{{$i}}">{{template "icon" "edit"}} Rename</button>
+              {{end}}
+              {{if can $.User "dropCollection" $conn $db .Name}}
+              <form method="post" action="{{collURL $conn $db .Name}}/drop" data-confirm="Drop {{if $isView}}view{{else}}collection{{end}} “{{.Name}}”? {{if $isView}}The source data is not affected.{{else}}All of its documents and indexes are permanently deleted.{{end}}" data-confirm-input="{{.Name}}" data-confirm-danger>
+                <button type="submit" class="btn btn-danger-soft btn-sm active:scale-[0.98]">{{template "icon" "trash"}} Drop</button>
+              </form>
+              {{end}}
+            </div>
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  <div class="border-t border-border px-5 py-3 sm:px-6">
+    <p class="hint">Sizes are uncompressed data; hover a total for its on-disk storage. Press <span class="kbd">/</span> to filter.</p>
+  </div>
+  {{else}}
+  <div class="card-body">
+    {{if $canCreate}}
+    {{template "empty" (dict "Title" "No collections yet" "Text" "Create a collection to start storing documents, or a view to save a read-only aggregation." "Icon" "collection")}}
+    <div class="mt-4 flex justify-center">
+      <button type="button" class="btn btn-primary active:scale-[0.98]" data-dialog-open="dlg-new-coll">{{template "icon" "plus"}} Create collection</button>
+    </div>
+    {{else}}
+    {{template "empty" (dict "Title" "No collections" "Text" "This database has no collections you can access." "Icon" "collection")}}
+    {{end}}
+  </div>
+  {{end}}
+</section>
+
+{{if can .User "dropDatabase" $conn $db ""}}
+<section class="card border-danger/30" aria-labelledby="danger-title">
+  <div class="card-header">
+    <div class="min-w-0">
+      <h2 id="danger-title" class="card-title text-danger">Danger zone</h2>
+      <p class="card-sub">Actions here cannot be undone.</p>
+    </div>
+  </div>
+  <div class="card-body flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <div class="min-w-0">
+      <h3 class="text-sm font-medium">Drop database</h3>
+      <p class="mt-1 text-[13px] text-muted">Permanently deletes <span class="code text-fg">{{$db}}</span> with all of its collections, views, documents and indexes.</p>
+    </div>
+    <form method="post" action="{{dbURL $conn $db}}/drop" class="shrink-0" data-confirm="Drop database “{{$db}}” and everything in it? This cannot be undone." data-confirm-input="{{$db}}" data-confirm-danger>
+      <button type="submit" class="btn btn-danger active:scale-[0.98]">{{template "icon" "trash"}} Drop database</button>
+    </form>
+  </div>
+</section>
+{{end}}
+</div>
+
+{{range $i, $c := .Data.Collections}}
+{{if and (eq .Type "collection") (can $.User "renameCollectionSameDB" $conn $db .Name)}}
+<dialog id="dlg-rename-{{$i}}" class="dialog-panel" aria-labelledby="dlg-rename-{{$i}}-title">
+  <form method="post" action="{{collURL $conn $db .Name}}/rename" data-loading>
+    <div class="border-b border-border px-5 py-4 sm:px-6">
+      <h2 id="dlg-rename-{{$i}}-title" class="text-base font-semibold tracking-tight">Rename collection</h2>
+      <p class="mt-1 truncate text-[13px] text-muted">{{$db}}.{{.Name}}</p>
+    </div>
+    <div class="px-5 py-5 sm:px-6">
+      <div class="field">
+        <label class="label" for="rn-{{$i}}">New name</label>
+        <input id="rn-{{$i}}" name="to" value="{{.Name}}" class="input font-mono" required maxlength="255" autocomplete="off" spellcheck="false" autocapitalize="off">
+        <p class="hint">Documents and indexes move with it. An existing collection with the new name is never overwritten. Views and application code that reference the old name must be updated.</p>
+      </div>
+    </div>
+    <div class="flex flex-wrap justify-end gap-2 rounded-b-2xl border-t border-border bg-bg-subtle px-5 py-3 sm:px-6">
+      <button type="button" class="btn btn-secondary active:scale-[0.98]" data-dialog-close>Cancel</button>
+      <button type="submit" class="btn btn-primary active:scale-[0.98]">Rename</button>
+    </div>
+  </form>
+</dialog>
+{{end}}
+{{end}}
+
+{{if $canCreate}}
+<dialog id="dlg-new-coll" class="dialog-panel" aria-labelledby="dlg-new-coll-title">
+  <form method="post" action="{{dbURL $conn $db}}/collections" data-loading>
+    <div class="border-b border-border px-5 py-4 sm:px-6">
+      <h2 id="dlg-new-coll-title" class="text-base font-semibold tracking-tight">Create collection</h2>
+      <p class="mt-1 text-[13px] text-muted">in <span class="code">{{$db}}</span>. Only the name is required.</p>
+    </div>
+    <div class="max-h-[65vh] space-y-4 overflow-y-auto px-5 py-5 sm:px-6">
+      <div class="field">
+        <label class="label" for="nc-name">Name</label>
+        <input id="nc-name" name="name" class="input font-mono" required maxlength="255" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="orders" autofocus>
+        <p class="hint">No <span class="code">$</span>; can't start with <span class="code">system.</span></p>
+      </div>
+
+      <details class="group rounded-xl border border-border">
+        {{template "database.summary" (dict "Title" "Capped" "Text" "Fixed size; oldest documents are overwritten first")}}
+        <div class="space-y-3 border-t border-border px-4 py-4">
+          <label class="flex items-center gap-2 text-[13px]">
+            <input type="checkbox" name="capped" value="1" class="checkbox">
+            Make this a capped collection
+          </label>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div class="field">
+              <label class="label" for="nc-size">Max size (bytes)</label>
+              <input id="nc-size" name="size" type="number" min="0" step="1" inputmode="numeric" class="input" placeholder="1048576">
+              <p class="hint">Required when capped.</p>
+            </div>
+            <div class="field">
+              <label class="label" for="nc-max">Max documents</label>
+              <input id="nc-max" name="max" type="number" min="0" step="1" inputmode="numeric" class="input" placeholder="Unlimited">
+              <p class="hint">Optional; size still applies.</p>
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <details class="group rounded-xl border border-border">
+        {{template "database.summary" (dict "Title" "Time series" "Text" "Optimized storage for measurements over time")}}
+        <div class="grid gap-3 border-t border-border px-4 py-4 sm:grid-cols-2">
+          <div class="field">
+            <label class="label" for="nc-time">Time field</label>
+            <input id="nc-time" name="timeField" class="input font-mono" autocomplete="off" spellcheck="false" placeholder="timestamp">
+            <p class="hint">Setting it makes this a time series collection.</p>
+          </div>
+          <div class="field">
+            <label class="label" for="nc-meta">Meta field</label>
+            <input id="nc-meta" name="metaField" class="input font-mono" autocomplete="off" spellcheck="false" placeholder="sensor">
+            <p class="hint">Optional label that identifies a series.</p>
+          </div>
+          <div class="field">
+            <label class="label" for="nc-gran">Granularity</label>
+            <select id="nc-gran" name="granularity" class="select">
+              <option value="">Default (seconds)</option>
+              <option value="seconds">Seconds</option>
+              <option value="minutes">Minutes</option>
+              <option value="hours">Hours</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="label" for="nc-ttl">Expire after (seconds)</label>
+            <input id="nc-ttl" name="expireAfterSeconds" type="number" min="0" step="1" inputmode="numeric" class="input" placeholder="Never">
+            <p class="hint">Deletes documents older than this.</p>
+          </div>
+        </div>
+      </details>
+
+      <details class="group rounded-xl border border-border">
+        {{template "database.summary" (dict "Title" "Validation" "Text" "Reject or warn on documents that don't match a rule")}}
+        <div class="space-y-3 border-t border-border px-4 py-4">
+          <div class="field">
+            <div class="flex items-center justify-between gap-2">
+              <label class="label" for="nc-validator">Validator</label>
+              <button type="button" class="btn btn-ghost btn-sm" data-format-json="#nc-validator">Format</button>
+            </div>
+            <textarea id="nc-validator" name="validator" rows="5" class="textarea" spellcheck="false" data-json placeholder='{"$jsonSchema": {"bsonType": "object", "required": ["name"]}}'></textarea>
+            <p class="hint">Any query filter or <span class="code">$jsonSchema</span>. Leave empty for no validation.</p>
+          </div>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div class="field">
+              <label class="label" for="nc-level">Validation level</label>
+              <select id="nc-level" name="validationLevel" class="select">
+                <option value="">Default (strict)</option>
+                <option value="strict">Strict: all inserts and updates</option>
+                <option value="moderate">Moderate: skip already-invalid docs</option>
+                <option value="off">Off</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="label" for="nc-action">Validation action</label>
+              <select id="nc-action" name="validationAction" class="select">
+                <option value="">Default (error)</option>
+                <option value="error">Error: reject the write</option>
+                <option value="warn">Warn: log and allow</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </details>
+    </div>
+    <div class="flex flex-wrap justify-end gap-2 rounded-b-2xl border-t border-border bg-bg-subtle px-5 py-3 sm:px-6">
+      <button type="button" class="btn btn-secondary active:scale-[0.98]" data-dialog-close>Cancel</button>
+      <button type="submit" class="btn btn-primary active:scale-[0.98]">Create collection</button>
+    </div>
+  </form>
+</dialog>
+
+{{if .Data.Collections}}
+<dialog id="dlg-new-view" class="dialog-panel" aria-labelledby="dlg-new-view-title">
+  <form method="post" action="{{dbURL $conn $db}}/views" data-loading>
+    <div class="border-b border-border px-5 py-4 sm:px-6">
+      <h2 id="dlg-new-view-title" class="text-base font-semibold tracking-tight">Create view</h2>
+      <p class="mt-1 text-[13px] text-muted">A read-only collection that runs an aggregation pipeline on its source every time it is queried.</p>
+    </div>
+    <div class="max-h-[65vh] space-y-4 overflow-y-auto px-5 py-5 sm:px-6">
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div class="field">
+          <label class="label" for="nv-name">View name</label>
+          <input id="nv-name" name="name" class="input font-mono" required maxlength="255" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="active_users" autofocus>
+        </div>
+        <div class="field">
+          <label class="label" for="nv-source">Source</label>
+          <select id="nv-source" name="source" class="select" required>
+            <option value="" disabled selected>Choose a collection…</option>
+            {{range .Data.Collections}}{{if can $.User "find" $conn $db .Name}}
+            <option value="{{.Name}}">{{.Name}}{{if eq .Type "view"}} (view){{end}}</option>
+            {{end}}{{end}}
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <div class="flex items-center justify-between gap-2">
+          <label class="label" for="nv-pipeline">Pipeline</label>
+          <button type="button" class="btn btn-ghost btn-sm" data-format-json="#nv-pipeline">Format</button>
+        </div>
+        <textarea id="nv-pipeline" name="pipeline" rows="7" class="textarea" spellcheck="false" data-json placeholder='[{"$match": {"status": "active"}}, {"$project": {"name": 1, "email": 1}}]'></textarea>
+        <p class="hint">A JSON array of stages; empty shows every document. <span class="code">$out</span> and <span class="code">$merge</span> aren't allowed in views. <span class="kbd">⌘</span> <span class="kbd">Enter</span> submits.</p>
+      </div>
+    </div>
+    <div class="flex flex-wrap justify-end gap-2 rounded-b-2xl border-t border-border bg-bg-subtle px-5 py-3 sm:px-6">
+      <button type="button" class="btn btn-secondary active:scale-[0.98]" data-dialog-close>Cancel</button>
+      <button type="submit" class="btn btn-primary active:scale-[0.98]">Create view</button>
+    </div>
+  </form>
+</dialog>
+{{end}}
+{{end}}
+{{end}}

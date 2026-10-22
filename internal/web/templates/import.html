@@ -1,0 +1,107 @@
+{{define "content"}}
+{{$d := .Data}}
+{{$base := collURL $.CurrentConn $.CurrentDB $.CurrentColl}}
+{{$canImport := and (not $d.IsView) (can $.User "insert" $.CurrentConn $.CurrentDB $.CurrentColl)}}
+{{$canExport := can $.User "find" $.CurrentConn $.CurrentDB $.CurrentColl}}
+{{template "collTabs" (dict "Conn" $.CurrentConn "DB" $.CurrentDB "Coll" $.CurrentColl "Active" "import" "IsView" $d.IsView "User" $.User)}}
+
+{{if not (or $canImport $canExport)}}
+{{template "empty" (dict "Title" "Nothing to do here" "Text" "Views can't receive imports, and exporting needs find permission on this collection." "Icon" "lock")}}
+{{end}}
+
+<div class="grid items-start gap-4 md:gap-6 lg:grid-cols-12">
+  {{if $canImport}}
+  <form method="post" action="{{$base}}/import" enctype="multipart/form-data" class="card {{if $canExport}}lg:col-span-7{{else}}lg:col-span-12{{end}}" data-loading>
+    <div class="card-header">
+      <div class="min-w-0">
+        <h2 class="card-title">Import</h2>
+        <p class="card-sub">Insert documents from a JSON or CSV file.</p>
+      </div>
+      <span class="stat-icon bg-accent-soft text-accent">{{template "icon" (dict "Name" "upload" "Class" "size-5")}}</span>
+    </div>
+    <div class="card-body grid gap-5">
+      <div class="field">
+        <label class="label" for="import-file">File</label>
+        <div class="flex flex-col items-center gap-3 rounded-xl border-2 border-dashed border-border-strong bg-bg-subtle px-4 py-8 text-center transition-colors hover:border-accent has-[:focus-visible]:border-accent">
+          <span class="flex size-11 items-center justify-center rounded-full bg-surface text-muted ring-1 ring-border">{{template "icon" (dict "Name" "upload" "Class" "size-5")}}</span>
+          <p class="text-sm text-muted">Drop a file on the picker or browse</p>
+          <input id="import-file" type="file" name="file" accept=".json,.ndjson,.jsonl,.csv,application/json,application/x-ndjson,text/csv"
+            class="block w-full max-w-sm text-sm text-muted file:mr-3 file:h-9 file:cursor-pointer file:rounded-lg file:border file:border-border file:bg-surface file:px-3 file:text-sm file:font-medium file:text-fg hover:file:bg-hover">
+        </div>
+        <p class="hint">JSON array, a single object, or newline-delimited JSON (<span class="code">.ndjson</span>, <span class="code">.jsonl</span>). CSV needs a header row; dotted headers like <span class="code">address.city</span> become nested fields.</p>
+      </div>
+      <div class="flex items-center gap-3 text-xs text-faint" aria-hidden="true">
+        <span class="h-px flex-1 bg-border"></span>or paste<span class="h-px flex-1 bg-border"></span>
+      </div>
+      <div class="field">
+        <label class="label" for="import-text">Data</label>
+        <textarea id="import-text" class="textarea" name="text" rows="8" placeholder='[{"name": "Ada"}, {"name": "Grace"}]' spellcheck="false" autocomplete="off" data-json></textarea>
+        <p class="hint">Used only when no file is chosen.</p>
+      </div>
+      <div class="field sm:max-w-64">
+        <label class="label" for="import-format">Format</label>
+        <select id="import-format" class="select" name="format">
+          <option value="">Auto (from file extension)</option>
+          <option value="json">JSON / NDJSON</option>
+          <option value="csv">CSV</option>
+        </select>
+      </div>
+    </div>
+    <div class="flex items-center justify-end border-t border-border px-5 py-4 sm:px-6">
+      <button type="submit" class="btn btn-primary">{{template "icon" "upload"}}Import documents</button>
+    </div>
+  </form>
+  {{end}}
+
+  {{if $canExport}}
+  <form method="get" action="{{$base}}/export" class="card {{if $canImport}}lg:col-span-5{{else}}lg:col-span-12{{end}}">
+    <div class="card-header">
+      <div class="min-w-0">
+        <h2 class="card-title">Export</h2>
+        <p class="card-sub">Download matching documents as a file.</p>
+      </div>
+      <span class="stat-icon bg-bg-subtle text-muted">{{template "icon" (dict "Name" "download" "Class" "size-5")}}</span>
+    </div>
+    <div class="card-body grid gap-5">
+      <fieldset class="field">
+        <legend class="label">Format</legend>
+        <div class="segmented w-full">
+          <label class="segmented-item flex-1 cursor-pointer justify-center has-checked:bg-surface has-checked:text-fg has-checked:shadow-xs has-focus-visible:ring-2 has-focus-visible:ring-accent">
+            <input type="radio" name="format" value="json" class="sr-only" checked> JSON
+          </label>
+          <label class="segmented-item flex-1 cursor-pointer justify-center has-checked:bg-surface has-checked:text-fg has-checked:shadow-xs has-focus-visible:ring-2 has-focus-visible:ring-accent">
+            <input type="radio" name="format" value="ndjson" class="sr-only"> NDJSON
+          </label>
+          <label class="segmented-item flex-1 cursor-pointer justify-center has-checked:bg-surface has-checked:text-fg has-checked:shadow-xs has-focus-visible:ring-2 has-focus-visible:ring-accent">
+            <input type="radio" name="format" value="csv" class="sr-only"> CSV
+          </label>
+        </div>
+        <p class="hint">CSV flattens nested fields into dotted column names.</p>
+      </fieldset>
+      <div class="field">
+        <label class="label" for="export-filter">Filter</label>
+        <input id="export-filter" class="input font-mono" name="filter" value="{{$d.Filter}}" placeholder='{"status": "active"}' autocomplete="off" spellcheck="false">
+      </div>
+      <div class="grid gap-5 sm:grid-cols-2">
+        <div class="field">
+          <label class="label" for="export-project">Projection</label>
+          <input id="export-project" class="input font-mono" name="project" value="{{$d.Project}}" placeholder='{"name": 1}' autocomplete="off" spellcheck="false">
+        </div>
+        <div class="field">
+          <label class="label" for="export-sort">Sort</label>
+          <input id="export-sort" class="input font-mono" name="sort" value="{{$d.Sort}}" placeholder='{"_id": 1}' autocomplete="off" spellcheck="false">
+        </div>
+      </div>
+      <div class="field sm:max-w-56">
+        <label class="label" for="export-limit">Limit</label>
+        <input id="export-limit" class="input" type="number" min="0" name="limit" placeholder="All documents">
+        <p class="hint">Leave blank to export everything.</p>
+      </div>
+    </div>
+    <div class="flex items-center justify-end border-t border-border px-5 py-4 sm:px-6">
+      <button type="submit" class="btn btn-primary">{{template "icon" "download"}}Download</button>
+    </div>
+  </form>
+  {{end}}
+</div>
+{{end}}

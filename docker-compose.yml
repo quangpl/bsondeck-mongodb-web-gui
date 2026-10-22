@@ -1,0 +1,30 @@
+services:
+  mongoview:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      MONGOVIEW_ADMIN_USER: admin
+      MONGOVIEW_ADMIN_PASSWORD: ${MONGOVIEW_ADMIN_PASSWORD:-changeme123}
+    volumes:
+      # Users, groups, sessions and connection strings live here; back it up.
+      - mongoview-data:/data
+
+  # Example target. After signing in, go to Connections → Add connection
+  # and enter mongodb://mongo:27017
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+volumes:
+  mongoview-data:
+  mongo-data:

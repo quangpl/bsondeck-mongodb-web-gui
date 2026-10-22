@@ -1,0 +1,243 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{{if .Title}}{{.Title}} · {{end}}MongoView</title>
+  <link rel="icon" href="/static/favicon.svg?v={{.AssetVer}}" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/static/app.css?v={{.AssetVer}}">
+  <script src="/static/app.js?v={{.AssetVer}}"></script>
+  {{block "scripts" .}}{{end}}
+</head>
+<body class="min-h-dvh bg-bg text-fg">
+{{if .Bare}}
+  <main class="min-h-dvh">{{template "content" .}}</main>
+{{else}}
+  {{$conn := .CurrentConn}}
+  {{$connURL := ""}}{{if $conn}}{{$connURL = connURL $conn}}{{end}}
+  <div data-sidebar-overlay class="fixed inset-0 z-40 hidden bg-zinc-950/50 backdrop-blur-[2px] lg:hidden"></div>
+
+  <aside data-sidebar class="fixed inset-y-0 left-0 z-50 flex w-[280px] -translate-x-full flex-col border-r border-border bg-surface transition-[translate,width] duration-300 ease-[cubic-bezier(.16,1,.3,1)] lg:translate-x-0 lg:collapsed:w-20" aria-label="Sidebar">
+    <div class="flex h-16 shrink-0 items-center justify-between gap-2 px-5 lg:collapsed:justify-center lg:collapsed:px-0">
+      <a href="/" class="flex min-w-0 items-center gap-3 text-[17px] font-semibold tracking-tight" title="MongoView">{{template "logo"}}<span class="truncate lg:collapsed:hidden">MongoView</span></a>
+      <button type="button" class="btn btn-ghost btn-icon lg:hidden" data-sidebar-toggle aria-label="Close menu">{{template "icon" "x"}}</button>
+    </div>
+
+    {{if $conn}}
+    <div class="shrink-0 px-5 pt-1 pb-3 lg:collapsed:hidden">
+      <label class="relative block">
+        <span class="sr-only">Filter databases</span>
+        <span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-faint">{{template "icon" "search"}}</span>
+        <input type="search" class="input pr-10 pl-10" placeholder="Filter databases" autocomplete="off" spellcheck="false" data-filter-target="#nav-dbs" data-nav-filter data-search>
+        <kbd class="kbd pointer-events-none absolute top-3 right-3 max-lg:hidden">/</kbd>
+      </label>
+    </div>
+    {{end}}
+
+    <nav class="flex-1 overflow-x-hidden overflow-y-auto px-5 pt-2 pb-6 lg:collapsed:px-4" aria-label="Main">
+      {{template "layout.groupLabel" "Menu"}}
+      <ul class="space-y-1">
+        {{template "layout.navLink" (dict "URL" "/" "Label" "Home" "Icon" "home" "On" (eq .Path "/"))}}
+        {{if $conn}}
+        {{template "layout.navLink" (dict "URL" $connURL "Label" "Overview" "Icon" "plug" "On" (eq .Path $connURL))}}
+        {{end}}
+      </ul>
+
+      {{if $conn}}
+      <div class="mt-6 lg:collapsed:hidden">
+        <div class="mb-2 flex items-center justify-between px-3">
+          <span class="section-label">Databases</span>
+          <span class="text-xs text-faint tabular-nums">{{len .Databases}}</span>
+        </div>
+        {{if .Databases}}
+        <ul id="nav-dbs" class="space-y-0.5">
+          {{range .Databases}}{{$active := eq . $.CurrentDB}}
+          <li>
+            <a href="{{dbURL $conn .}}" title="{{.}}" class="flex h-9 items-center gap-3 rounded-lg px-3 text-sm transition-colors {{if $active}}font-medium text-fg{{else}}text-muted hover:bg-hover hover:text-fg{{end}}"{{if and $active (not $.CurrentColl)}} aria-current="page"{{end}}>
+              <span class="{{if $active}}text-accent{{else}}text-faint{{end}}">{{template "icon" "database"}}</span><span class="truncate">{{.}}</span>
+            </a>
+            {{if and $active $.Collections}}
+            <ul class="mt-0.5 mb-1.5 ml-[19px] space-y-0.5 border-l border-border pl-3">
+              {{range $.Collections}}{{$on := eq .Name $.CurrentColl}}
+              <li>
+                <a href="{{collURL $conn $.CurrentDB .Name}}" title="{{.Name}}{{if ne .Type "collection"}} ({{.Type}}){{end}}" class="flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px] transition-colors {{if $on}}bg-accent-soft font-medium text-accent{{else}}text-muted hover:bg-hover hover:text-fg{{end}}"{{if $on}} aria-current="page"{{end}}>
+                  <span class="{{if not $on}}text-faint{{end}}">{{if eq .Type "view"}}{{template "icon" "view"}}{{else if eq .Type "timeseries"}}{{template "icon" "timeseries"}}{{else}}{{template "icon" "collection"}}{{end}}</span>
+                  <span class="truncate">{{.Name}}</span>
+                </a>
+              </li>
+              {{end}}
+            </ul>
+            {{end}}
+          </li>
+          {{end}}
+        </ul>
+        {{else}}
+        <p class="px-3 text-xs leading-relaxed text-muted">{{if .User.IsAdmin}}This connection has no databases yet. Create one from the overview.{{else}}No databases on this connection are shared with you. Ask an administrator to add you to a group.{{end}}</p>
+        {{end}}
+      </div>
+      {{end}}
+
+      {{if .User.IsAdmin}}
+      <div class="mt-6">
+        {{template "layout.groupLabel" "Administration"}}
+        <ul class="space-y-1">
+          {{template "layout.navLink" (dict "URL" "/admin/connections" "Label" "Connections" "Icon" "settings" "On" (hasPrefix .Path "/admin/connections"))}}
+          {{template "layout.navLink" (dict "URL" "/admin/groups" "Label" "Groups" "Icon" "shield" "On" (hasPrefix .Path "/admin/groups"))}}
+          {{template "layout.navLink" (dict "URL" "/admin/users" "Label" "Users" "Icon" "users" "On" (hasPrefix .Path "/admin/users"))}}
+          {{if $conn}}
+          {{$p := print $connURL "/server"}}{{template "layout.navLink" (dict "URL" $p "Label" "Server status" "Icon" "server" "On" (hasPrefix .Path $p))}}
+          {{$p = print $connURL "/ops"}}{{template "layout.navLink" (dict "URL" $p "Label" "Current ops" "Icon" "activity" "On" (hasPrefix .Path $p))}}
+          {{$p = print $connURL "/shell"}}{{template "layout.navLink" (dict "URL" $p "Label" "Shell" "Icon" "terminal" "On" (hasPrefix .Path $p))}}
+          {{end}}
+        </ul>
+      </div>
+      {{end}}
+    </nav>
+
+    <div class="flex shrink-0 items-center justify-between border-t border-border px-5 py-3.5 text-xs text-faint lg:collapsed:justify-center lg:collapsed:px-0">
+      <span class="lg:collapsed:hidden">MongoView</span><span class="font-mono" title="Version">{{.Version}}</span>
+    </div>
+  </aside>
+
+  <div class="flex min-h-dvh flex-col transition-[padding] duration-300 ease-[cubic-bezier(.16,1,.3,1)] lg:pl-[280px] lg:collapsed:pl-20">
+    <header class="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-2 border-b border-border bg-surface/85 px-4 backdrop-blur-md sm:gap-3 md:px-6">
+      <button type="button" class="btn btn-secondary btn-icon lg:hidden" data-sidebar-toggle aria-label="Open menu">{{template "icon" (dict "Name" "menu" "Class" "size-5")}}</button>
+      <button type="button" class="btn btn-secondary btn-icon max-lg:hidden" data-sidebar-collapse aria-label="Collapse sidebar" title="Collapse sidebar">{{template "icon" (dict "Name" "sidebar" "Class" "size-5")}}</button>
+
+      <div class="relative min-w-0" data-dropdown data-switcher>
+        <button type="button" class="flex h-10 max-w-[13rem] min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-surface px-3 text-sm font-medium shadow-xs transition-colors hover:border-border-strong hover:bg-hover sm:max-w-xs md:max-w-sm xl:max-w-md" data-dropdown-trigger aria-haspopup="dialog" aria-expanded="false" title="Switch connection">
+          <span class="text-faint">{{template "icon" "plug"}}</span>
+          {{with .Conn}}<span class="truncate">{{.Name}}</span><span class="hidden shrink-0 sm:inline-flex">{{template "connBadge" .}}</span>{{with .Host}}<span class="hidden min-w-0 truncate font-mono text-xs font-normal text-muted md:inline">{{.}}</span>{{end}}{{else}}<span class="truncate text-muted">Choose connection</span>{{end}}
+          <kbd class="kbd shrink-0 max-lg:hidden" data-kbd-mod="J">⌘J</kbd>
+          <span class="text-faint">{{template "icon" "chevron-down"}}</span>
+        </button>
+        <div class="absolute left-0 z-40 mt-2 w-[min(24rem,calc(100vw-2rem))] origin-top-left rounded-xl border border-border bg-surface shadow-lg" data-dropdown-menu role="dialog" aria-label="Switch connection" hidden>
+          {{if .Connections}}
+          <div class="border-b border-border p-2">
+            <label class="relative block">
+              <span class="sr-only">Find connection or host</span>
+              <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-faint">{{template "icon" "search"}}</span>
+              <input type="search" class="input h-9 pl-9" placeholder="Find connection or host" autocomplete="off" spellcheck="false" data-switcher-filter data-filter-target="#switcher-list" data-filter-empty="#switcher-empty">
+            </label>
+          </div>
+          <div id="switcher-list" class="max-h-[min(22rem,60vh)] overflow-y-auto p-1.5">
+            {{range .Connections}}{{$cur := eq .ID $conn}}
+            <a href="{{connURL .ID}}" data-switcher-item class="flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm transition-colors hover:bg-hover data-active:bg-hover"{{if $cur}} aria-current="true"{{end}}>
+              <span class="flex size-8 shrink-0 items-center justify-center rounded-lg {{if $cur}}bg-accent-soft text-accent{{else}}bg-bg-subtle text-muted ring-1 ring-border ring-inset{{end}}">{{template "icon" "plug"}}</span>
+              <span class="min-w-0 flex-1">
+                <span class="block truncate font-medium text-fg">{{.Name}}</span>
+                {{with .Host}}<span class="block truncate font-mono text-xs text-muted" title="{{.}}">{{.}}</span>{{end}}
+              </span>
+              {{template "connBadge" .}}
+              <span class="w-4 shrink-0 text-accent">{{if $cur}}{{template "icon" "check"}}{{end}}</span>
+            </a>
+            {{end}}
+          </div>
+          <p id="switcher-empty" class="px-4 py-6 text-center text-sm text-muted" hidden>No connection matches</p>
+          {{else}}
+          <p class="px-4 py-4 text-sm text-muted">{{if .User.IsAdmin}}No connections yet.{{else}}No connections are shared with you yet.{{end}}</p>
+          {{end}}
+          <div class="border-t border-border p-1.5">
+            <a href="/" class="flex h-9 items-center gap-2.5 rounded-lg px-3 text-sm text-muted transition-colors hover:bg-hover hover:text-fg">{{template "icon" "layers"}}All connections</a>
+            {{if .User.IsAdmin}}
+            <a href="/admin/connections" class="flex h-9 items-center gap-2.5 rounded-lg px-3 text-sm text-muted transition-colors hover:bg-hover hover:text-fg">{{template "icon" "settings"}}Manage connections</a>
+            <a href="/admin/connections/new" class="flex h-9 items-center gap-2.5 rounded-lg px-3 text-sm text-muted transition-colors hover:bg-hover hover:text-fg">{{template "icon" "plus"}}Add connection</a>
+            {{end}}
+          </div>
+        </div>
+      </div>
+
+      <div class="flex-1"></div>
+
+      <button type="button" class="hidden h-10 w-60 cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-bg-subtle px-3 text-sm text-faint transition-colors hover:border-border-strong hover:text-muted md:flex" data-search-focus aria-label="Focus search">
+        {{template "icon" "search"}}<span class="truncate">Search or filter</span><kbd class="kbd ml-auto" data-kbd-mod>⌘K</kbd>
+      </button>
+
+      <button type="button" class="btn btn-secondary btn-icon" data-theme-toggle aria-label="Toggle theme" title="Theme">
+        <span data-theme-icon="light" class="hidden">{{template "icon" (dict "Name" "sun" "Class" "size-[18px]")}}</span>
+        <span data-theme-icon="dark" class="hidden">{{template "icon" (dict "Name" "moon" "Class" "size-[18px]")}}</span>
+        <span data-theme-icon="system">{{template "icon" (dict "Name" "monitor" "Class" "size-[18px]")}}</span>
+      </button>
+
+      <div class="relative" data-dropdown>
+        <button type="button" class="flex h-10 cursor-pointer items-center gap-2.5 rounded-lg pr-1.5 pl-0.5 transition-colors hover:bg-hover" data-dropdown-trigger aria-haspopup="menu" aria-expanded="false" aria-label="Account menu">
+          <span class="flex size-9 items-center justify-center rounded-full bg-accent-soft text-[13px] font-semibold text-accent">{{initials .User.Username}}</span>
+          <span class="hidden max-w-32 truncate text-sm font-medium sm:inline">{{.User.Username}}</span>
+          <span class="hidden text-faint sm:inline">{{template "icon" "chevron-down"}}</span>
+        </button>
+        <div class="absolute right-0 z-40 mt-2 w-64 rounded-xl border border-border bg-surface p-1.5 shadow-lg" data-dropdown-menu role="menu" hidden>
+          <div class="flex items-center gap-3 px-3 py-2.5">
+            <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[13px] font-semibold text-accent">{{initials .User.Username}}</span>
+            <div class="min-w-0">
+              <p class="truncate text-sm font-medium">{{.User.Username}}</p>
+              <p class="text-xs text-muted">{{if .User.IsAdmin}}Administrator{{else}}User{{end}}</p>
+            </div>
+          </div>
+          <div class="divider my-1.5"></div>
+          <a href="/account" role="menuitem" class="flex h-9 items-center gap-2.5 rounded-lg px-3 text-sm text-muted transition-colors hover:bg-hover hover:text-fg">{{template "icon" "user"}}Account</a>
+          <form method="post" action="/logout">
+            <button type="submit" role="menuitem" class="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 text-sm text-muted transition-colors hover:bg-hover hover:text-fg">{{template "icon" "logout"}}Sign out</button>
+          </form>
+        </div>
+      </div>
+    </header>
+
+    <main class="mx-auto w-full max-w-[1400px] flex-1 p-4 md:p-6">
+      {{if or .Title .Crumbs}}
+      <div class="mb-6">
+        {{if .Crumbs}}
+        <nav class="mb-2" aria-label="Breadcrumb">
+          <ol class="flex min-w-0 flex-wrap items-center gap-1.5 text-[13px]">
+            <li class="flex items-center"><a href="/" class="text-faint transition-colors hover:text-fg" aria-label="All connections">{{template "icon" (dict "Name" "home" "Class" "size-3.5")}}</a></li>
+            {{$n := len .Crumbs}}
+            {{range $i, $c := .Crumbs}}{{$last := eq (add $i 1) $n}}
+            <li class="flex min-w-0 items-center gap-1.5">
+              <span class="text-border-strong" aria-hidden="true">{{template "icon" (dict "Name" "chevron-right" "Class" "size-3.5")}}</span>
+              {{if and $c.URL (not $last)}}<a href="{{$c.URL}}" class="max-w-48 truncate text-muted transition-colors hover:text-fg">{{$c.Label}}</a>
+              {{else}}<span class="max-w-64 truncate text-fg"{{if $last}} aria-current="page"{{end}}>{{$c.Label}}</span>{{end}}
+            </li>
+            {{end}}
+          </ol>
+        </nav>
+        {{end}}
+        <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div class="min-w-0">
+            {{if .Title}}<h1 class="text-2xl font-semibold tracking-tight break-words">{{.Title}}</h1>{{end}}
+            {{with .Subtitle}}<p class="mt-1 text-sm text-muted">{{.}}</p>{{end}}
+          </div>
+          <div class="flex flex-wrap items-center gap-2">{{block "actions" .}}{{end}}</div>
+        </div>
+      </div>
+      {{end}}
+      {{template "content" .}}
+    </main>
+  </div>
+{{end}}
+
+{{with .Flash}}
+  <div data-toast data-kind="{{.Kind}}" role="{{if eq .Kind "error"}}alert{{else}}status{{end}}" class="fixed top-20 right-4 z-[60] flex w-[calc(100%-2rem)] max-w-sm items-start gap-3 rounded-xl border border-border bg-surface p-4 text-sm shadow-lg transition-[opacity,translate] duration-200">
+    <span class="flex size-8 shrink-0 items-center justify-center rounded-lg {{if eq .Kind "success"}}bg-success-soft text-success{{else if eq .Kind "error"}}bg-danger-soft text-danger{{else}}bg-info-soft text-info{{end}}">{{if eq .Kind "success"}}{{template "icon" "check"}}{{else if eq .Kind "error"}}{{template "icon" "alert"}}{{else}}{{template "icon" "info"}}{{end}}</span>
+    <p class="min-w-0 flex-1 self-center break-words">{{.Message}}</p>
+    <button type="button" class="-m-1 cursor-pointer rounded-md p-1 text-faint transition-colors hover:text-fg" data-toast-close aria-label="Dismiss">{{template "icon" "x"}}</button>
+  </div>
+{{end}}
+</body>
+</html>
+{{end}}
+
+{{define "layout.groupLabel"}}
+<p class="section-label mb-2 px-3 lg:collapsed:hidden">{{.}}</p>
+<div class="mx-auto mb-3 hidden h-px w-6 bg-border lg:collapsed:block" aria-hidden="true"></div>
+{{end}}
+
+{{define "layout.navLink"}}
+<li>
+  <a href="{{.URL}}" title="{{.Label}}" class="flex h-10 items-center gap-3 rounded-lg px-3 text-sm transition-colors lg:collapsed:justify-center lg:collapsed:px-0 {{if .On}}bg-accent-soft font-medium text-accent{{else}}text-muted hover:bg-hover hover:text-fg{{end}}"{{if .On}} aria-current="page"{{end}}>
+    {{template "icon" (dict "Name" .Icon "Class" "size-5")}}<span class="truncate lg:collapsed:hidden">{{.Label}}</span>
+  </a>
+</li>
+{{end}}

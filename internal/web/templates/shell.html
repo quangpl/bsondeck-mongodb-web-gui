@@ -1,0 +1,85 @@
+{{define "content"}}
+{{$d := .Data}}
+<div class="grid grid-cols-12 gap-4 md:gap-6">
+  <div class="alert alert-warning col-span-12">
+    {{template "icon" "alert"}}
+    <p>Commands run with the privileges of the MongoDB user in this connection's URI, not your own permissions. Write and admin commands take effect immediately.</p>
+  </div>
+
+  <form method="post" action="{{connURL .CurrentConn}}/shell" class="card col-span-12 flex flex-col xl:col-span-5" data-loading data-loading-target="#shell-result">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">Command</h2>
+        <p class="card-sub">Extended JSON command document</p>
+      </div>
+      <span class="stat-icon bg-accent-soft text-accent">{{template "icon" (dict "Name" "terminal" "Class" "size-5")}}</span>
+    </div>
+    <div class="card-body grid gap-5">
+      <div class="field">
+        <label class="label" for="shell-db">Database</label>
+        <select class="select font-mono" id="shell-db" name="db">
+          {{range $d.Databases}}<option value="{{.}}" {{if eq . $d.DB}}selected{{end}}>{{.}}</option>{{end}}
+        </select>
+      </div>
+      <div class="grid gap-2">
+        <p class="section-label">Quick commands</p>
+        <div class="flex flex-wrap gap-1.5">
+          {{range $d.Commands}}
+          <button type="button" class="inline-flex h-7 cursor-pointer items-center rounded-full border border-border bg-bg-subtle px-2.5 font-mono text-xs text-muted transition-colors hover:border-border-strong hover:text-fg active:scale-[0.98]" data-insert-text="{{.Text}}" data-insert-target="#shell-command" data-insert-mode="replace">{{.Label}}</button>
+          {{end}}
+        </div>
+      </div>
+      <div class="field">
+        <label class="label" for="shell-command">Command</label>
+        <textarea class="textarea min-h-48" id="shell-command" name="command" rows="10" spellcheck="false" autocapitalize="none" data-json aria-describedby="shell-command-hint">{{$d.Command}}</textarea>
+        <p class="hint" id="shell-command-hint">For example <code class="code">{"count": "orders", "query": {"status": "A"}}</code>. Press <kbd class="kbd">Ctrl</kbd>/<kbd class="kbd">⌘</kbd> + <kbd class="kbd">Enter</kbd> to run.</p>
+      </div>
+      {{if $d.Error}}
+      <div role="alert" class="alert alert-error">
+        {{template "icon" "alert"}}
+        <span class="min-w-0 break-words">{{$d.Error}}</span>
+      </div>
+      {{end}}
+    </div>
+    <div class="mt-auto flex items-center justify-end gap-2 border-t border-border px-5 py-4 sm:px-6">
+      <button type="button" class="btn btn-ghost" data-format-json="#shell-command">
+        {{template "icon" "braces"}}
+        Format
+      </button>
+      <button type="submit" class="btn btn-primary active:scale-[0.98]">
+        {{template "icon" "play"}}
+        Run
+      </button>
+    </div>
+  </form>
+
+  <section id="shell-result" class="card col-span-12 flex min-w-0 flex-col overflow-hidden xl:col-span-7">
+    <div class="card-header">
+      <div class="flex min-w-0 flex-wrap items-center gap-2">
+        <h2 class="card-title">Result</h2>
+        {{if $d.Ran}}
+        <span class="badge badge-gray font-mono">{{$d.DB}}</span>
+        <span class="badge badge-green">{{template "icon" "check"}}{{dur $d.Took}}</span>
+        {{end}}
+      </div>
+      {{if $d.Ran}}
+      <button type="button" class="btn btn-secondary btn-sm" data-copy="{{$d.Result}}">
+        {{template "icon" "copy"}}
+        Copy
+      </button>
+      {{end}}
+    </div>
+    {{if $d.Ran}}
+    <pre class="code max-h-[70vh] flex-1 overflow-auto p-5 text-xs leading-relaxed sm:p-6" data-json-highlight>{{$d.Result}}</pre>
+    {{else if $d.Error}}
+    <div class="card-body">
+      {{template "empty" (dict "Title" "No result" "Text" "The command didn't run. Fix the error shown with the command and run it again." "Icon" "alert")}}
+    </div>
+    {{else}}
+    <div class="card-body">
+      {{template "empty" (dict "Title" "Run a command to see its result" "Text" "Pick a quick command or write your own, then press Run." "Icon" "terminal")}}
+    </div>
+    {{end}}
+  </section>
+</div>
+{{end}}
