@@ -15,6 +15,7 @@ A fast, self-hosted web GUI for MongoDB. Single Go binary, server-rendered UI, m
 - **Bulk operations** — update or delete every document matching a filter.
 - **Aggregation pipeline builder** — compose stages from snippets, preview the output of each stage, save pipelines, save as a view and edit a view's pipeline.
 - **Schema analysis** — sample a collection to see field types, frequency and example values; copy it as a JSON Schema or generate validation rules from it.
+- **Data model** — an entity diagram of a database: collections, fields and the references between them, inferred from a sample. Drag, zoom, and export as SVG, PNG or Mermaid. Users see only the collections they can read.
 - **Performance** — live charts of operations, connections, memory, network and slow operations (admin).
 - **Index management** — create and drop indexes, including unique, hidden, TTL and partial indexes.
 - **Validation rules** — edit `$jsonSchema` validators, validation level and action.

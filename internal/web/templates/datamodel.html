@@ -1,0 +1,91 @@
+{{define "scripts"}}<script src="/static/datamodel.js?v={{.AssetVer}}" defer></script>{{end}}
+
+{{define "actions"}}
+{{if .Data.Model.Collections}}
+<button type="button" class="btn btn-secondary" data-model-export="svg" hidden>{{template "icon" "download"}}Export SVG</button>
+<button type="button" class="btn btn-secondary" data-model-export="png" hidden>{{template "icon" "download"}}Export PNG</button>
+<button type="button" class="btn btn-secondary" data-copy="{{.Data.Mermaid}}" title="Copy as a Mermaid ER diagram">{{template "icon" "copy"}}Copy Mermaid</button>
+{{end}}
+{{end}}
+
+{{define "content"}}
+{{$conn := .CurrentConn}}
+{{$db := .CurrentDB}}
+{{with .Data.Model}}
+{{if .Collections}}
+<div class="grid grid-cols-1 gap-4" data-model data-conn="{{$conn}}" data-db="{{$db}}">
+  <p class="text-sm text-muted">Fields and relationships are inferred from a sample of documents, so treat them as a guide.</p>
+  {{if .Omitted}}
+  <div class="alert alert-warning">{{template "icon" "info"}}<p>Too many collections to show: {{num .Omitted}} left out.</p></div>
+  {{end}}
+  {{if .Partial}}
+  <div class="alert alert-warning">{{template "icon" "info"}}<p>Some relationships could not be checked, so the list may be incomplete.</p></div>
+  {{end}}
+  <div class="alert alert-error" role="alert" data-model-error hidden>{{template "icon" "alert"}}<p>Could not create the image. Try Export SVG instead.</p></div>
+
+  <div class="min-w-0">
+    <div class="mb-2 flex flex-wrap items-center justify-between gap-2" data-model-bar hidden>
+      <p class="text-xs text-muted">Drag boxes or the background. Arrow keys move the selected box. Ctrl + scroll zooms. A forked line end means the field holds a list.</p>
+      <div class="ml-auto flex items-center gap-1.5" role="group" aria-label="Diagram view">
+        <button type="button" class="btn btn-secondary btn-sm btn-icon" data-model-zoom="out" aria-label="Zoom out" title="Zoom out">−</button>
+        <span class="w-11 text-center text-xs text-muted tabular-nums" data-model-level></span>
+        <button type="button" class="btn btn-secondary btn-sm btn-icon" data-model-zoom="in" aria-label="Zoom in" title="Zoom in">+</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-model-zoom="fit">Fit</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-model-zoom="reset">Reset layout</button>
+      </div>
+    </div>
+
+    <div data-model-view>
+      <div class="grid grid-cols-1 items-start gap-4 sm:grid-cols-2" data-model-stage>
+        {{range $i, $c := .Collections}}
+        <article class="card min-w-0 overflow-hidden border-border-strong" data-coll="{{$c.Name}}" aria-labelledby="model-coll-{{$i}}">
+          <header class="border-b border-border bg-bg-subtle px-3 py-2.5" data-head>
+            <h2 id="model-coll-{{$i}}" class="overflow-hidden text-sm font-semibold text-ellipsis whitespace-pre"><a href="{{collURL $conn $db $c.Name}}" class="hover:text-accent" title="{{$c.Name}}">{{$c.Name}}</a></h2>
+            <p class="truncate text-xs text-muted tabular-nums" data-sub>{{$c.Type}} · {{num $c.Sampled}} sampled</p>
+          </header>
+          <ul class="py-1.5">
+            {{range $c.Fields}}
+            <li class="py-1 pr-3 text-xs {{if eq .Depth 0}}pl-3{{else if eq .Depth 1}}pl-6{{else if eq .Depth 2}}pl-9{{else}}pl-12{{end}}" data-row data-field="{{.Path}}" data-name="{{.Name}}" data-depth="{{.Depth}}" data-type="{{.Type}}" data-presence="{{pct .Percent}}" data-ref="{{.Ref}}">
+              <div class="flex items-baseline gap-2">
+                <span class="min-w-0 flex-1 overflow-hidden font-mono text-ellipsis whitespace-pre text-fg" title="{{.Path}}">{{.Name}}</span>
+                <span class="max-w-24 truncate font-mono text-muted" title="{{.Type}}">{{.Type}}</span>
+                <span class="w-11 shrink-0 text-right text-faint tabular-nums" title="Present in {{pct .Percent}} of sampled documents">{{pct .Percent}}</span>
+              </div>
+              {{with .Ref}}<div class="flex items-center gap-1 text-accent" title="References {{.}}">{{template "icon" (dict "Name" "link" "Class" "size-3")}}<span class="min-w-0 overflow-hidden text-ellipsis whitespace-pre">→ {{.}}</span></div>{{end}}
+            </li>
+            {{end}}
+            {{if $c.Hidden}}<li class="px-3 py-1 text-xs text-muted" data-row>{{num $c.Hidden}} more {{if eq $c.Hidden 1}}field{{else}}fields{{end}} not shown</li>{{end}}
+            {{with $c.Error}}<li class="px-3 py-1 text-xs break-words text-danger" data-row data-error>{{.}}</li>{{end}}
+            {{if not (or $c.Fields $c.Error)}}<li class="px-3 py-1 text-xs text-muted" data-row>No documents to sample</li>{{end}}
+          </ul>
+        </article>
+        {{end}}
+      </div>
+    </div>
+  </div>
+
+  <section class="card min-w-0" aria-labelledby="model-rel-title">
+    <div class="card-header">
+      <h2 id="model-rel-title" class="card-title">Relationships</h2>
+      <span class="badge badge-gray tabular-nums">{{len .Relations}}</span>
+    </div>
+    {{if .Relations}}
+    <ul class="divide-y divide-border">
+      {{range .Relations}}
+      <li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3 sm:px-6" data-rel data-from="{{.From}}" data-field="{{.Field}}" data-to="{{.To}}" data-many="{{.Many}}">
+        <span class="min-w-0 font-mono text-[13px] break-all whitespace-pre-wrap">{{.From}}.{{.Field}} → {{.To}}</span>
+        <span class="badge badge-gray">{{if .Many}}many{{else}}one{{end}}</span>
+        <span class="text-xs text-muted tabular-nums">{{num .Matched}} of {{num .Checked}} checked values found</span>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}
+    <p class="card-body text-sm text-muted">None found.</p>
+    {{end}}
+  </section>
+</div>
+{{else}}
+{{template "empty" (dict "Title" "No collections" "Text" "Create a collection or import some data to see the data model." "Icon" "collection")}}
+{{end}}
+{{end}}
+{{end}}

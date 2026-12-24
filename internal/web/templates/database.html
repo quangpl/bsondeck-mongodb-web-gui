@@ -1,4 +1,12 @@
 {{define "actions"}}
+{{$canModel := false}}
+{{range .Data.Collections}}{{if and (ne .Type "view") (can $.User "find" $.CurrentConn $.CurrentDB .Name)}}{{$canModel = true}}{{end}}{{end}}
+{{if $canModel}}
+<a class="btn btn-secondary active:scale-[0.98]" href="{{dbURL .CurrentConn .CurrentDB}}/model">
+  {{template "icon" "layers"}}
+  Data model
+</a>
+{{end}}
 {{if can .User "createCollection" .CurrentConn .CurrentDB ""}}
 {{if .Data.Collections}}
 <button type="button" class="btn btn-secondary active:scale-[0.98]" data-dialog-open="dlg-new-view">

@@ -130,7 +130,7 @@ func New(cfg Config, store *auth.Store, pool *explorer.Pool) (*Server, error) {
 		}
 	}
 	h := sha256.New()
-	for _, f := range []string{"static/app.css", "static/app.js", "static/perf.js"} {
+	for _, f := range []string{"static/app.css", "static/app.js", "static/perf.js", "static/datamodel.js"} {
 		b, err := assets.ReadFile(f)
 		if err != nil {
 			return nil, err
@@ -170,6 +170,7 @@ func (s *Server) Handler() http.Handler {
 	conn("GET", "", s.handleDashboard)
 	conn("POST", "/databases", s.handleCreateDatabase)
 	conn("GET", "/db/{db}", s.handleDatabase)
+	conn("GET", "/db/{db}/model", s.handleDataModel)
 	conn("POST", "/db/{db}/drop", s.handleDropDatabase)
 	conn("POST", "/db/{db}/collections", s.handleCreateCollection)
 	conn("POST", "/db/{db}/views", s.handleCreateView)
