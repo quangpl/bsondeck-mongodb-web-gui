@@ -1,0 +1,47 @@
+{{define "logResult"}}{{if .}}<span class="badge badge-green">OK</span>{{else}}<span class="badge badge-red">Failed</span>{{end}}{{end}}
+
+{{define "logsTable"}}
+<ul class="divide-y divide-border md:hidden">
+  {{range .}}
+  <li>
+    <a href="/admin/logs/{{.ID}}" class="grid gap-1 px-5 py-4 transition-colors hover:bg-hover">
+      <span class="flex items-center justify-between gap-3">
+        <span class="min-w-0 truncate text-sm font-medium">{{.Label}}</span>
+        {{template "logResult" .OK}}
+      </span>
+      <span class="truncate text-sm text-muted">{{or .Username "(no name)"}}{{with .Where}} · {{.}}{{end}}</span>
+      {{with .Summary}}<span class="line-clamp-2 text-sm break-words text-muted">{{.}}</span>{{end}}
+      <span class="font-mono text-xs text-faint">{{.Time}} UTC</span>
+    </a>
+  </li>
+  {{end}}
+</ul>
+<div class="hidden overflow-x-auto md:block">
+  <table class="table-base">
+    <thead>
+      <tr>
+        <th>Time (UTC)</th>
+        <th>User</th>
+        <th>Action</th>
+        <th>Where</th>
+        <th>Summary</th>
+        <th>Result</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .}}
+      <tr>
+        <td class="whitespace-nowrap"><a href="/admin/logs/{{.ID}}" class="link font-mono text-xs">{{.Time}}</a></td>
+        <td class="whitespace-nowrap">{{if .UserID}}<a href="/admin/users/{{.UserID}}/activity" class="font-medium hover:underline">{{.Username}}</a>{{else}}<span class="text-muted">{{or .Username "(no name)"}}</span>{{end}}</td>
+        <td class="whitespace-nowrap"><a href="/admin/logs/{{.ID}}" class="hover:underline" title="{{.Action}}">{{.Label}}</a></td>
+        <td class="max-w-56 truncate text-muted" title="{{.Where}}">{{.Where}}</td>
+        <td class="w-full max-w-0 min-w-48">
+          <a href="/admin/logs/{{.ID}}" class="block truncate hover:underline" title="{{.Summary}}">{{or .Summary .Target "View details"}}</a>
+        </td>
+        <td>{{template "logResult" .OK}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{end}}

@@ -10,7 +10,7 @@
 {{if $d.Groups}}
 <div class="grid gap-4 md:gap-6">
   <div class="flex flex-wrap items-center justify-between gap-3">
-    <p class="max-w-2xl text-sm text-muted">A user gets the combined access of every group they belong to. Admins skip groups and can open everything.</p>
+    <p class="max-w-2xl text-sm text-muted">A user gets the combined access of every group they belong to. The administrator needs no group and can open everything.</p>
     <div class="flex flex-wrap items-center gap-2">
       <span class="badge badge-gray">{{len $d.Groups}} {{if eq (len $d.Groups) 1}}group{{else}}groups{{end}}</span>
       <span class="badge badge-accent">{{$d.Assigned}} {{if eq $d.Assigned 1}}user{{else}}users{{end}} assigned</span>
@@ -26,7 +26,6 @@
           <span class="stat-icon bg-accent-soft text-accent" aria-hidden="true">{{template "icon" (dict "Name" "layers" "Class" "size-5")}}</span>
           <div class="min-w-0">
             <h2 class="card-title truncate"><a href="/admin/groups/{{.Group.ID}}" class="hover:underline">{{.Group.Name}}</a></h2>
-            <p class="card-sub line-clamp-2">{{if .Group.Description}}{{.Group.Description}}{{else}}<span class="text-faint">No description</span>{{end}}</p>
           </div>
         </div>
         <a href="/admin/groups/{{.Group.ID}}" class="btn btn-secondary btn-sm shrink-0 active:scale-[0.98]" aria-label="Edit {{.Group.Name}}">

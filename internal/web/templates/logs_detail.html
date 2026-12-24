@@ -1,0 +1,87 @@
+{{define "actions"}}
+<a href="/admin/logs" class="btn btn-secondary max-sm:h-11">Back to logs</a>
+{{end}}
+
+{{define "content"}}
+{{$d := .Data}}{{$e := $d.Entry}}
+<div class="grid gap-4 md:gap-6">
+  <section class="card overflow-hidden">
+    <div class="card-header">
+      <h2 class="card-title">Details</h2>
+      {{template "logResult" $e.OK}}
+    </div>
+    <dl class="card-body grid gap-5 text-sm sm:grid-cols-2 lg:grid-cols-4">
+      <div class="min-w-0">
+        <dt class="section-label">Time (UTC)</dt>
+        <dd class="mt-1.5 font-mono text-[13px]">{{$e.Time}}</dd>
+      </div>
+      <div class="min-w-0">
+        <dt class="section-label">User</dt>
+        <dd class="mt-1.5 font-medium break-words">{{if $e.UserID}}<a href="/admin/users/{{$e.UserID}}/activity" class="link">{{$e.Username}}</a>{{else}}{{or $e.Username "(no name)"}}{{end}}</dd>
+      </div>
+      <div class="min-w-0">
+        <dt class="section-label">IP address</dt>
+        <dd class="mt-1.5 font-mono text-[13px] break-all">{{or $e.IP "—"}}</dd>
+      </div>
+      <div class="min-w-0">
+        <dt class="section-label">Action</dt>
+        <dd class="mt-1.5">{{$e.Label}} <span class="block font-mono text-xs text-muted">{{$e.Action}}</span></dd>
+      </div>
+      <div class="min-w-0">
+        <dt class="section-label">Connection</dt>
+        <dd class="mt-1.5 break-words">{{if $e.ConnID}}<a href="/admin/logs?conn={{$e.ConnID}}" class="link">{{or $e.ConnName $e.ConnID}}</a>{{else}}—{{end}}</dd>
+      </div>
+      <div class="min-w-0">
+        <dt class="section-label">Database</dt>
+        <dd class="mt-1.5 font-mono text-[13px] break-all">{{or $e.DB "—"}}</dd>
+      </div>
+      <div class="min-w-0">
+        <dt class="section-label">Collection</dt>
+        <dd class="mt-1.5 font-mono text-[13px] break-all">{{or $e.Collection "—"}}</dd>
+      </div>
+      <div class="min-w-0">
+        <dt class="section-label">Target</dt>
+        <dd class="mt-1.5 font-mono text-[13px] break-all">{{or $e.Target "—"}}</dd>
+      </div>
+      {{with $e.Summary}}
+      <div class="min-w-0 sm:col-span-2 lg:col-span-4">
+        <dt class="section-label">Summary</dt>
+        <dd class="mt-1.5 break-words whitespace-pre-wrap">{{.}}</dd>
+      </div>
+      {{end}}
+    </dl>
+    {{with $e.Error}}
+    <div class="px-5 pb-5 sm:px-6 sm:pb-6"><div class="alert alert-error">{{template "icon" "alert"}}<p class="min-w-0 break-words whitespace-pre-wrap">{{.}}</p></div></div>
+    {{end}}
+  </section>
+
+  {{if $d.Before}}
+  <div class="grid gap-4 md:gap-6 lg:grid-cols-2">
+    <section class="card min-w-0 overflow-hidden">
+      <div class="card-header"><div><h2 class="card-title">Before</h2><p class="card-sub">Lines marked - were removed or changed.</p></div></div>
+      <pre class="overflow-x-auto py-3 font-mono text-[13px] leading-6"><code class="block w-max min-w-full">{{range $d.Before}}<span class="block px-4 {{if eq .Kind "del"}}bg-danger-soft{{else if eq .Kind "pad"}}max-lg:hidden{{end}}">{{if eq .Kind "del"}}- {{else}}  {{end}}{{.Text}}</span>{{end}}</code></pre>
+    </section>
+    <section class="card min-w-0 overflow-hidden">
+      <div class="card-header"><div><h2 class="card-title">After</h2><p class="card-sub">Lines marked + were added or changed.</p></div></div>
+      <pre class="overflow-x-auto py-3 font-mono text-[13px] leading-6"><code class="block w-max min-w-full">{{range $d.After}}<span class="block px-4 {{if eq .Kind "add"}}bg-success-soft{{else if eq .Kind "pad"}}max-lg:hidden{{end}}">{{if eq .Kind "add"}}+ {{else}}  {{end}}{{.Text}}</span>{{end}}</code></pre>
+    </section>
+  </div>
+  {{else if or $e.Before $e.After}}
+  {{if $d.TooLarge}}<div class="alert alert-info">{{template "icon" "info"}}<p>These documents are too large to highlight changes.</p></div>{{end}}
+  <div class="grid gap-4 md:gap-6 {{if and $e.Before $e.After}}lg:grid-cols-2{{end}}">
+    {{with $e.Before}}
+    <section class="card min-w-0 overflow-hidden">
+      <div class="card-header"><h2 class="card-title">Before</h2></div>
+      <pre class="card-body overflow-x-auto font-mono text-[13px] leading-6 break-words whitespace-pre-wrap">{{.}}</pre>
+    </section>
+    {{end}}
+    {{with $e.After}}
+    <section class="card min-w-0 overflow-hidden">
+      <div class="card-header"><h2 class="card-title">{{if $e.Before}}After{{else}}Submitted data{{end}}</h2></div>
+      <pre class="card-body overflow-x-auto font-mono text-[13px] leading-6 break-words whitespace-pre-wrap">{{.}}</pre>
+    </section>
+    {{end}}
+  </div>
+  {{end}}
+</div>
+{{end}}

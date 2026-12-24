@@ -24,47 +24,36 @@ import (
 
 var usernameRe = regexp.MustCompile(`^[a-zA-Z0-9._-]{3,64}$`)
 
-// Env labels how sensitive a connection is.
-type Env string
-
-const (
-	EnvProduction  Env = "production"
-	EnvStaging     Env = "staging"
-	EnvDevelopment Env = "development"
-	EnvLocal       Env = "local"
-)
-
-// Envs lists every environment, most sensitive first.
-func Envs() []Env { return []Env{EnvProduction, EnvStaging, EnvDevelopment, EnvLocal} }
-
-func (e Env) Valid() bool { return slices.Contains(Envs(), e) }
-
 // Group is a named set of grants that users are assigned to.
 type Group struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	Grants      []Grant   `json:"grants"`
-	CreatedAt   time.Time `json:"createdAt"`
-	UpdatedAt   time.Time `json:"updatedAt"`
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Grants    []Grant   `json:"grants"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // Connection is a saved MongoDB connection string.
 type Connection struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	URI         string    `json:"uri"`
-	Env         Env       `json:"env"`
-	Description string    `json:"description"`
-	CreatedAt   time.Time `json:"createdAt"`
-	UpdatedAt   time.Time `json:"updatedAt"`
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	URI       string    `json:"uri"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
-// RedactedURI returns the connection string with the password replaced by "****".
+// secretOptionRe matches the names of connection string options whose values are secrets.
+var secretOptionRe = regexp.MustCompile(`(?i)password|passphrase|secret|token|authmechanismproperties`)
+
+// RedactedURI returns the connection string with the password and secret option values replaced by "****".
 func (c Connection) RedactedURI() string {
 	scheme, userinfo, hosts, rest, ok := splitURI(c.URI)
 	if !ok {
 		return ""
+	}
+	if strings.Contains(rest, "@") {
+		// Saved before checkURI refused it: any part may belong to the password.
+		return scheme + "://****"
 	}
 	if user, _, hasPass := strings.Cut(userinfo, ":"); hasPass {
 		userinfo = user + ":****"
@@ -72,24 +61,25 @@ func (c Connection) RedactedURI() string {
 	if userinfo != "" {
 		userinfo += "@"
 	}
+	if path, query, ok := strings.Cut(rest, "?"); ok {
+		opts := strings.Split(query, "&")
+		for i, o := range opts {
+			key, _, hasValue := strings.Cut(o, "=")
+			if name, err := url.QueryUnescape(key); hasValue && (err != nil || secretOptionRe.MatchString(name)) {
+				opts[i] = key + "=****"
+			}
+		}
+		rest = path + "?" + strings.Join(opts, "&")
+	}
 	return scheme + "://" + userinfo + hosts + rest
 }
 
-// Store keeps users, groups, connections and sessions in a local SQLite database.
-// Times are stored as UTC unix nanoseconds.
+// Store keeps users, groups, connections, sessions, the audit log and saved queries in a local
+// SQLite database. Times are stored as UTC unix nanoseconds.
 type Store struct {
 	db        *sql.DB
 	dummyHash []byte
 }
-
-// fieldError is a user-facing message that still matches its sentinel with errors.Is.
-type fieldError struct {
-	sentinel error
-	msg      string
-}
-
-func (e *fieldError) Error() string { return e.msg }
-func (e *fieldError) Unwrap() error { return e.sentinel }
 
 // migrations[i] upgrades the schema from user_version i to i+1.
 var migrations = [][]string{{
@@ -143,7 +133,61 @@ var migrations = [][]string{{
 	)`,
 	`CREATE INDEX sessions_expires ON sessions(expires_at)`,
 	`CREATE INDEX sessions_user ON sessions(user_id)`,
+}, {
+	`ALTER TABLE connections DROP COLUMN env`,
+	`ALTER TABLE connections DROP COLUMN description`,
+	`ALTER TABLE access_groups DROP COLUMN description`,
+	// Exactly one admin survives: the oldest enabled one, else the oldest one, which gets enabled.
+	// Enabling it first makes the same subquery pick it again in the two statements that follow.
+	`UPDATE users SET disabled = 0 WHERE id = ` + keptAdmin,
+	`DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE role = 'admin' AND id <> ` + keptAdmin + `)`,
+	`UPDATE users SET role = 'user' WHERE role = 'admin' AND id <> ` + keptAdmin,
+	`CREATE UNIQUE INDEX one_admin ON users(role) WHERE role = 'admin'`,
+	// No foreign keys: audit rows outlive the users and connections they mention.
+	`CREATE TABLE audit_log (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		at INTEGER NOT NULL,
+		user_id TEXT NOT NULL,
+		username TEXT NOT NULL,
+		ip TEXT NOT NULL,
+		action TEXT NOT NULL,
+		conn_id TEXT NOT NULL,
+		conn_name TEXT NOT NULL,
+		db TEXT NOT NULL,
+		collection TEXT NOT NULL,
+		target TEXT NOT NULL,
+		summary TEXT NOT NULL,
+		before_doc TEXT NOT NULL,
+		after_doc TEXT NOT NULL,
+		error TEXT NOT NULL,
+		ok INTEGER NOT NULL
+	)`,
+	`CREATE INDEX audit_log_user ON audit_log(user_id, id)`,
+	`CREATE INDEX audit_log_action ON audit_log(action, id)`,
+	`CREATE INDEX audit_log_at ON audit_log(at)`,
+	`CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log
+		BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END`,
+	`CREATE TRIGGER audit_log_no_delete BEFORE DELETE ON audit_log
+		BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END`,
+	`CREATE TABLE saved_queries (
+		id TEXT PRIMARY KEY,
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		conn_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
+		db TEXT NOT NULL,
+		collection TEXT NOT NULL,
+		kind TEXT NOT NULL,
+		name TEXT NOT NULL,
+		payload TEXT NOT NULL,
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL
+	)`,
+	`CREATE INDEX saved_queries_ns ON saved_queries(user_id, conn_id, db, collection, kind, updated_at)`,
+	`CREATE UNIQUE INDEX saved_queries_name ON saved_queries(user_id, conn_id, db, collection, kind, name) WHERE name <> ''`,
+	`CREATE INDEX saved_queries_conn ON saved_queries(conn_id)`,
 }}
+
+// keptAdmin selects the admin that migration 2 keeps.
+const keptAdmin = `(SELECT id FROM users WHERE role = 'admin' ORDER BY disabled, created_at, id LIMIT 1)`
 
 // Open opens (creating if needed) the SQLite database at path and migrates its schema.
 func Open(path string) (*Store, error) {
@@ -371,17 +415,12 @@ func setUserGroups(tx *sql.Tx, userID string, groups []string) error {
 	return nil
 }
 
-// otherEnabledAdmin reports whether an enabled admin other than id exists.
-func otherEnabledAdmin(q querier, id string) (bool, error) {
-	return exists(q, `SELECT 1 FROM users WHERE id <> ? AND role = ? AND disabled = 0`, id, string(RoleAdmin))
-}
-
-// Bootstrap creates the first admin account when no users exist yet.
+// Bootstrap creates the one admin account when no users exist yet.
 func (s *Store) Bootstrap(username, password string) (bool, error) {
 	if s.CountUsers() > 0 {
 		return false, nil
 	}
-	username, hash, err := checkNewUser(username, password, RoleAdmin)
+	username, hash, err := checkNewUser(username, password)
 	if err != nil {
 		return false, err
 	}
@@ -403,6 +442,7 @@ func (s *Store) CountUsers() int {
 	return n
 }
 
+// Authenticate checks the password of an enabled user. The result is what CreateSession and ChangePassword take.
 func (s *Store) Authenticate(username, password string) (*User, error) {
 	var id, hash string
 	var disabled bool
@@ -425,7 +465,12 @@ func (s *Store) Authenticate(username, password string) (*User, error) {
 	if err != nil {
 		return nil, err
 	}
-	return getUser(s.db, id)
+	u, err := getUser(s.db, id)
+	if err != nil {
+		return nil, err
+	}
+	u.verifiedHash = hash
+	return u, nil
 }
 
 // ListUsers returns every user sorted by username.
@@ -438,13 +483,10 @@ func (s *Store) ListUsers() []User {
 func (s *Store) GetUser(id string) (*User, error) { return getUser(s.db, id) }
 
 // checkNewUser validates a new account and hashes its password.
-func checkNewUser(username, password string, role Role) (string, string, error) {
+func checkNewUser(username, password string) (string, string, error) {
 	username = strings.TrimSpace(username)
 	if !usernameRe.MatchString(username) {
 		return "", "", ErrInvalidUsername
-	}
-	if !validRole(role) {
-		return "", "", fmt.Errorf("%w: %q", ErrInvalidRole, role)
 	}
 	hash, err := hashPassword(password)
 	return username, hash, err
@@ -459,8 +501,9 @@ func insertUser(tx *sql.Tx, id, username, hash string, role Role, groups []strin
 	return setUserGroups(tx, id, groups)
 }
 
-func (s *Store) CreateUser(username, password string, role Role, groups []string) (*User, error) {
-	username, hash, err := checkNewUser(username, password, role)
+// CreateUser adds a non-admin account.
+func (s *Store) CreateUser(username, password string, groups []string) (*User, error) {
+	username, hash, err := checkNewUser(username, password)
 	if err != nil {
 		return nil, err
 	}
@@ -473,7 +516,7 @@ func (s *Store) CreateUser(username, password string, role Role, groups []string
 		if err != nil {
 			return err
 		}
-		return insertUser(tx, id, username, hash, role, ids)
+		return insertUser(tx, id, username, hash, RoleUser, ids)
 	})
 	if err != nil {
 		return nil, err
@@ -489,31 +532,20 @@ func orSentinel(err, sentinel error) error {
 	return sentinel
 }
 
-// guardLastAdmin returns ErrLastAdmin when removing admin rights from id would leave no enabled admin.
-func guardLastAdmin(tx *sql.Tx, id string) error {
-	var role Role
-	var disabled bool
-	err := tx.QueryRow(`SELECT role, disabled FROM users WHERE id = ?`, id).Scan(&role, &disabled)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrNotFound
-	}
-	if err != nil || role != RoleAdmin || disabled {
-		return err
-	}
-	other, err := otherEnabledAdmin(tx, id)
-	if err == nil && !other {
-		return ErrLastAdmin
+// guardAdmin returns ErrAdminProtected when id is the administrator.
+func guardAdmin(q querier, id string) error {
+	admin, err := exists(q, `SELECT 1 FROM users WHERE id = ? AND role = ?`, id, string(RoleAdmin))
+	if err == nil && admin {
+		return ErrAdminProtected
 	}
 	return err
 }
 
-func (s *Store) UpdateUser(id string, role Role, groups []string, disabled bool) error {
-	if !validRole(role) {
-		return fmt.Errorf("%w: %q", ErrInvalidRole, role)
-	}
+// UpdateUser replaces the user's groups and disabled state; disabling signs them out.
+func (s *Store) UpdateUser(id string, groups []string, disabled bool) error {
 	return s.inTx(func(tx *sql.Tx) error {
-		if role != RoleAdmin || disabled {
-			if err := guardLastAdmin(tx, id); err != nil {
+		if disabled {
+			if err := guardAdmin(tx, id); err != nil {
 				return err
 			}
 		}
@@ -521,8 +553,8 @@ func (s *Store) UpdateUser(id string, role Role, groups []string, disabled bool)
 		if err != nil {
 			return err
 		}
-		if err := affected(tx.Exec(`UPDATE users SET role = ?, disabled = ?, updated_at = ? WHERE id = ?`,
-			string(role), disabled, time.Now().UnixNano(), id)); err != nil {
+		if err := affected(tx.Exec(`UPDATE users SET disabled = ?, updated_at = ? WHERE id = ?`,
+			disabled, time.Now().UnixNano(), id)); err != nil {
 			return err
 		}
 		if err := setUserGroups(tx, id, ids); err != nil {
@@ -551,10 +583,40 @@ func (s *Store) SetPassword(id, password string) error {
 	})
 }
 
-// DeleteUser removes the user; sessions and group memberships cascade.
+// ChangePassword is the password change of a signed-in user, u being what Authenticate returned for the current
+// password. It signs out all of their sessions and returns the token of a new one. Like CreateSession it fails
+// with ErrInvalidCredentials when that password was replaced or the user disabled or deleted meanwhile.
+func (s *Store) ChangePassword(u *User, password string, ttl time.Duration) (string, error) {
+	hash, err := hashPassword(password)
+	if err != nil {
+		return "", err
+	}
+	var token string
+	err = s.inTx(func(tx *sql.Tx) error {
+		err := affected(tx.Exec(`UPDATE users SET password_hash = ?, updated_at = ?
+			WHERE id = ? AND password_hash = ? AND disabled = 0`, hash, time.Now().UnixNano(), u.ID, u.verifiedHash))
+		if errors.Is(err, ErrNotFound) {
+			return ErrInvalidCredentials
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM sessions WHERE user_id = ?`, u.ID); err != nil {
+			return err
+		}
+		token, err = insertSession(tx, u.ID, ttl)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
+// DeleteUser removes the user; sessions, group memberships and saved queries cascade.
 func (s *Store) DeleteUser(id string) error {
 	return s.inTx(func(tx *sql.Tx) error {
-		if err := guardLastAdmin(tx, id); err != nil {
+		if err := guardAdmin(tx, id); err != nil {
 			return err
 		}
 		return affected(tx.Exec(`DELETE FROM users WHERE id = ?`, id))
@@ -573,13 +635,13 @@ func checkName(name string) (string, error) {
 func scanGroup(r *sql.Rows) (Group, error) {
 	var g Group
 	var created, updated int64
-	err := r.Scan(&g.ID, &g.Name, &g.Description, &created, &updated)
+	err := r.Scan(&g.ID, &g.Name, &created, &updated)
 	g.CreatedAt, g.UpdatedAt = fromNanos(created), fromNanos(updated)
 	return g, err
 }
 
 func queryGroups(q querier, where string, args ...any) ([]Group, error) {
-	groups, err := queryAll(q, scanGroup, `SELECT id, name, description, created_at, updated_at FROM access_groups `+
+	groups, err := queryAll(q, scanGroup, `SELECT id, name, created_at, updated_at FROM access_groups `+
 		where+` ORDER BY name`, args...)
 	if err != nil {
 		return nil, err
@@ -633,7 +695,7 @@ func saveGroupGrants(tx *sql.Tx, groupID string, grants []Grant) error {
 	return nil
 }
 
-func (s *Store) CreateGroup(name, description string, grants []Grant) (*Group, error) {
+func (s *Store) CreateGroup(name string, grants []Grant) (*Group, error) {
 	name, err := checkName(name)
 	if err != nil {
 		return nil, err
@@ -647,8 +709,8 @@ func (s *Store) CreateGroup(name, description string, grants []Grant) (*Group, e
 			return orSentinel(err, ErrNameTaken)
 		}
 		now := time.Now().UnixNano()
-		if _, err := tx.Exec(`INSERT INTO access_groups (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
-			id, name, strings.TrimSpace(description), now, now); err != nil {
+		if _, err := tx.Exec(`INSERT INTO access_groups (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)`,
+			id, name, now, now); err != nil {
 			return err
 		}
 		return saveGroupGrants(tx, id, grants)
@@ -659,7 +721,7 @@ func (s *Store) CreateGroup(name, description string, grants []Grant) (*Group, e
 	return s.GetGroup(id)
 }
 
-func (s *Store) UpdateGroup(id, name, description string, grants []Grant) error {
+func (s *Store) UpdateGroup(id, name string, grants []Grant) error {
 	name, err := checkName(name)
 	if err != nil {
 		return err
@@ -671,8 +733,8 @@ func (s *Store) UpdateGroup(id, name, description string, grants []Grant) error 
 		if taken, err := exists(tx, `SELECT 1 FROM access_groups WHERE name = ? AND id <> ?`, name, id); err != nil || taken {
 			return orSentinel(err, ErrNameTaken)
 		}
-		if err := affected(tx.Exec(`UPDATE access_groups SET name = ?, description = ?, updated_at = ? WHERE id = ?`,
-			name, strings.TrimSpace(description), time.Now().UnixNano(), id)); err != nil {
+		if err := affected(tx.Exec(`UPDATE access_groups SET name = ?, updated_at = ? WHERE id = ?`,
+			name, time.Now().UnixNano(), id)); err != nil {
 			return err
 		}
 		return saveGroupGrants(tx, id, grants)
@@ -694,12 +756,12 @@ func (s *Store) GroupMembers(id string) []User {
 func scanConn(r *sql.Rows) (Connection, error) {
 	var c Connection
 	var created, updated int64
-	err := r.Scan(&c.ID, &c.Name, &c.URI, &c.Env, &c.Description, &created, &updated)
+	err := r.Scan(&c.ID, &c.Name, &c.URI, &created, &updated)
 	c.CreatedAt, c.UpdatedAt = fromNanos(created), fromNanos(updated)
 	return c, err
 }
 
-const connCols = `SELECT id, name, uri, env, description, created_at, updated_at FROM connections `
+const connCols = `SELECT id, name, uri, created_at, updated_at FROM connections `
 
 // ListConnections returns every connection sorted by name.
 func (s *Store) ListConnections() []Connection {
@@ -719,19 +781,8 @@ func (s *Store) GetConnection(id string) (*Connection, error) {
 	return &conns[0], nil
 }
 
-func checkConnFields(name string, env Env) (string, error) {
+func (s *Store) CreateConnection(name, uri string) (*Connection, error) {
 	name, err := checkName(name)
-	if err != nil {
-		return "", err
-	}
-	if !env.Valid() {
-		return "", &fieldError{ErrInvalidName, "Choose an environment: production, staging, development or local"}
-	}
-	return name, nil
-}
-
-func (s *Store) CreateConnection(name, uri string, env Env, description string) (*Connection, error) {
-	name, err := checkConnFields(name, env)
 	if err != nil {
 		return nil, err
 	}
@@ -744,8 +795,8 @@ func (s *Store) CreateConnection(name, uri string, env Env, description string) 
 			return orSentinel(err, ErrNameTaken)
 		}
 		now := time.Now().UnixNano()
-		_, err := tx.Exec(`INSERT INTO connections (id, name, uri, env, description, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`, id, name, uri, string(env), strings.TrimSpace(description), now, now)
+		_, err := tx.Exec(`INSERT INTO connections (id, name, uri, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+			id, name, uri, now, now)
 		return err
 	})
 	if err != nil {
@@ -755,8 +806,8 @@ func (s *Store) CreateConnection(name, uri string, env Env, description string) 
 }
 
 // UpdateConnection edits a connection; an empty uri keeps the stored one.
-func (s *Store) UpdateConnection(id, name, uri string, env Env, description string) error {
-	name, err := checkConnFields(name, env)
+func (s *Store) UpdateConnection(id, name, uri string) error {
+	name, err := checkName(name)
 	if err != nil {
 		return err
 	}
@@ -770,12 +821,12 @@ func (s *Store) UpdateConnection(id, name, uri string, env Env, description stri
 			return orSentinel(err, ErrNameTaken)
 		}
 		return affected(tx.Exec(`UPDATE connections SET name = ?, uri = CASE WHEN ? = '' THEN uri ELSE ? END,
-			env = ?, description = ?, updated_at = ? WHERE id = ?`,
-			name, uri, uri, string(env), strings.TrimSpace(description), time.Now().UnixNano(), id))
+			updated_at = ? WHERE id = ?`,
+			name, uri, uri, time.Now().UnixNano(), id))
 	})
 }
 
-// DeleteConnection removes the connection and every group grant that targets it.
+// DeleteConnection removes the connection, every group grant that targets it and (by cascade) its saved queries.
 func (s *Store) DeleteConnection(id string) error {
 	return s.inTx(func(tx *sql.Tx) error {
 		if err := affected(tx.Exec(`DELETE FROM connections WHERE id = ?`, id)); err != nil {
@@ -812,6 +863,9 @@ func checkURI(uri string) (string, error) {
 		return "", fmt.Errorf("%w: it must start with mongodb:// or mongodb+srv://", ErrInvalidURI)
 	case strings.ContainsAny(uri, " \t\r\n"):
 		return "", fmt.Errorf("%w: it must not contain spaces (percent-encode them in the password)", ErrInvalidURI)
+	// An '@' out here may end a password with an unencoded '/' or '?', which splitURI took for the host.
+	case strings.Contains(rest, "@"):
+		return "", fmt.Errorf("%w: percent-encode / ? and @ in the user name and password, and @ after the host (%%40)", ErrInvalidURI)
 	case hosts == "" || slices.Contains(strings.Split(hosts, ","), ""):
 		return "", fmt.Errorf("%w: it must include a host", ErrInvalidURI)
 	case scheme == "mongodb+srv" && strings.ContainsAny(hosts, ",:"):
@@ -826,27 +880,37 @@ func checkURI(uri string) (string, error) {
 	return uri, nil
 }
 
-// CreateSession starts a session for the user and returns its token; only the token's hash is stored.
-func (s *Store) CreateSession(userID string, ttl time.Duration) (string, error) {
-	b := make([]byte, 32)
-	_, _ = rand.Read(b) // crypto/rand.Read never returns an error (it crashes instead).
-	token := base64.RawURLEncoding.EncodeToString(b)
+// CreateSession starts a session for u, as returned by Authenticate, and returns its token. It fails with
+// ErrInvalidCredentials when that password was replaced or the user disabled or deleted meanwhile.
+func (s *Store) CreateSession(u *User, ttl time.Duration) (string, error) {
+	var token string
 	err := s.inTx(func(tx *sql.Tx) error {
-		now := time.Now()
-		if _, err := tx.Exec(`DELETE FROM sessions WHERE expires_at <= ?`, now.UnixNano()); err != nil {
-			return err
+		current, err := exists(tx, `SELECT 1 FROM users WHERE id = ? AND password_hash = ? AND disabled = 0`,
+			u.ID, u.verifiedHash)
+		if err != nil || !current {
+			return orSentinel(err, ErrInvalidCredentials)
 		}
-		if ok, err := exists(tx, `SELECT 1 FROM users WHERE id = ?`, userID); err != nil || !ok {
-			return orSentinel(err, ErrNotFound)
-		}
-		_, err := tx.Exec(`INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)`,
-			hashToken(token), userID, now.Add(ttl).UnixNano(), now.UnixNano())
+		token, err = insertSession(tx, u.ID, ttl)
 		return err
 	})
 	if err != nil {
 		return "", err
 	}
 	return token, nil
+}
+
+// insertSession adds a session, dropping expired ones; only the token's hash is stored.
+func insertSession(tx *sql.Tx, userID string, ttl time.Duration) (string, error) {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b) // crypto/rand.Read never returns an error (it crashes instead).
+	token := base64.RawURLEncoding.EncodeToString(b)
+	now := time.Now()
+	if _, err := tx.Exec(`DELETE FROM sessions WHERE expires_at <= ?`, now.UnixNano()); err != nil {
+		return "", err
+	}
+	_, err := tx.Exec(`INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)`,
+		hashToken(token), userID, now.Add(ttl).UnixNano(), now.UnixNano())
+	return token, err
 }
 
 // SessionUser returns the user of a live session; ErrNotFound for unknown, expired or disabled sessions.

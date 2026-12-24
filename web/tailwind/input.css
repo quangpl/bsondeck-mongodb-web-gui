@@ -389,6 +389,26 @@
   }
 }
 
+@layer components {
+  /* Grid children may not push the page wider than the screen; wide content scrolls inside its own box. */
+  .grid > * {
+    min-width: 0;
+  }
+  /* Keeps absolutely positioned content (e.g. sr-only headings in tables) inside the scrolling box. */
+  .overflow-x-auto,
+  .overflow-auto {
+    position: relative;
+  }
+  @media (max-width: 639px) {
+    :is(main, header, dialog) :is(button, a.btn, select, .input, .segmented-item) {
+      min-height: 2.75rem;
+    }
+    :is(main, header, dialog) .btn-icon {
+      min-width: 2.75rem;
+    }
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

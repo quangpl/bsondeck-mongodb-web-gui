@@ -92,10 +92,20 @@
           <input id="export-sort" class="input font-mono" name="sort" value="{{$d.Sort}}" placeholder='{"_id": 1}' autocomplete="off" spellcheck="false">
         </div>
       </div>
-      <div class="field sm:max-w-56">
-        <label class="label" for="export-limit">Limit</label>
-        <input id="export-limit" class="input" type="number" min="0" name="limit" placeholder="All documents">
-        <p class="hint">Leave blank to export everything.</p>
+      <div class="field">
+        <label class="label" for="export-collation">Collation</label>
+        <input id="export-collation" class="input font-mono" name="collation" value="{{$d.Collation}}" placeholder='{"locale": "en", "strength": 2}' autocomplete="off" spellcheck="false">
+      </div>
+      <div class="grid gap-5 sm:grid-cols-2">
+        <div class="field">
+          <label class="label" for="export-limit">Limit</label>
+          <input id="export-limit" class="input" type="number" min="0" name="limit" placeholder="All documents">
+          <p class="hint">Leave blank to export everything.</p>
+        </div>
+        <div class="field">
+          <label class="label" for="export-maxtime">Max time (ms)</label>
+          <input id="export-maxtime" class="input" type="number" min="0" max="600000" name="maxTimeMS" value="{{$d.MaxTimeMS}}" placeholder="No limit">
+        </div>
       </div>
     </div>
     <div class="flex items-center justify-end border-t border-border px-5 py-4 sm:px-6">

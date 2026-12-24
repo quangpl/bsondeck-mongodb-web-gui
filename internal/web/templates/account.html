@@ -37,12 +37,12 @@
         <div class="card-header">
           <div>
             <h2 class="card-title">Effective access</h2>
-            <p class="card-sub">Roles your groups grant, per connection. Only administrators can change them.</p>
+            <p class="card-sub">Roles your groups grant, per connection. Only the administrator can change them.</p>
           </div>
         </div>
         {{if $u.IsAdmin}}
         <div class="card-body">
-          <div class="alert alert-info">{{template "icon" "info"}}<p>Administrators have full access to every connection and database, and manage users, groups, connections, server status, operations and the shell.</p></div>
+          <div class="alert alert-info">{{template "icon" "info"}}<p>Administrator - full access to every connection and database, plus users, groups, connections, server status, operations and the shell.</p></div>
         </div>
         {{else if $d.Grants}}
         <div class="overflow-x-auto">
@@ -51,7 +51,7 @@
             <tbody>
               {{range $d.Grants}}
               <tr>
-                <td>{{if .ConnName}}<span class="flex items-center gap-2 whitespace-nowrap"><span class="font-medium">{{.ConnName}}</span><span class="badge {{envBadge .ConnEnv}}">{{envLabel .ConnEnv}}</span></span>{{else}}<span class="text-muted">All connections</span>{{end}}</td>
+                <td>{{if .ConnName}}<span class="block font-medium whitespace-nowrap">{{.ConnName}}</span>{{with .ConnHost}}<span class="block max-w-64 truncate font-mono text-xs text-muted" title="{{.}}">{{.}}</span>{{end}}{{else}}<span class="text-muted">All connections</span>{{end}}</td>
                 <td class="font-mono text-[13px]">{{if eq .DB "*"}}<span class="font-sans text-muted">All databases</span>{{else}}{{.DB}}{{end}}</td>
                 <td class="font-mono text-[13px]">{{if .Collection}}{{.Collection}}{{else}}<span class="font-sans text-muted">All collections</span>{{end}}</td>
                 <td><span class="badge {{if eq (print .Role) "read"}}badge-gray{{else if eq (print .Role) "readWrite"}}badge-green{{else if eq (print .Role) "dbAdmin"}}badge-amber{{else}}badge-accent{{end}}" title="{{.Role}}">{{.Label}}</span></td>
@@ -62,7 +62,7 @@
           </table>
         </div>
         {{else}}
-        <div class="card-body">{{template "empty" (dict "Title" "No access yet" "Text" "None of your groups grant a role on any connection. Ask an administrator to add you to a group." "Icon" "lock")}}</div>
+        <div class="card-body">{{template "empty" (dict "Title" "No access yet" "Text" "None of your groups grant a role on any connection. Ask the administrator to add you to a group." "Icon" "lock")}}</div>
         {{end}}
       </section>
 
@@ -81,14 +81,13 @@
             <span class="stat-icon bg-bg-subtle text-muted">{{template "icon" "users"}}</span>
             <div class="min-w-0">
               <p class="font-medium">{{.Name}}</p>
-              <p class="mt-0.5 text-sm text-muted">{{if .Description}}{{.Description}}{{else}}No description.{{end}}</p>
             </div>
             <span class="ml-auto shrink-0 text-xs text-faint">{{len .Grants}} grant{{if ne (len .Grants) 1}}s{{end}}</span>
           </li>
           {{end}}
         </ul>
         {{else}}
-        <div class="card-body">{{template "empty" (dict "Title" "Not in any group" "Text" "An administrator adds users to groups from the Users page." "Icon" "users")}}</div>
+        <div class="card-body">{{template "empty" (dict "Title" "Not in any group" "Text" "The administrator adds users to groups from the Users page." "Icon" "users")}}</div>
         {{end}}
       </section>
       {{end}}

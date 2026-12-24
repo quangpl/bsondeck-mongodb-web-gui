@@ -60,7 +60,7 @@ func run() error {
 		}
 	}
 	if cfg.SeedURI != "" && len(store.ListConnections()) == 0 {
-		c, err := store.CreateConnection("Default", cfg.SeedURI, auth.EnvLocal, "Seeded from MONGO_URI")
+		c, err := store.CreateConnection("Default", cfg.SeedURI)
 		if err != nil {
 			return fmt.Errorf("seed connection from MONGO_URI: %w", err)
 		}
@@ -71,6 +71,7 @@ func run() error {
 	srv, err := web.New(web.Config{
 		SessionTTL:    cfg.SessionTTL,
 		SecureCookies: cfg.SecureCookies,
+		TrustedProxy:  cfg.TrustedProxy,
 		Version:       version,
 	}, store, pool)
 	if err != nil {

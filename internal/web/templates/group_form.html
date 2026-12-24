@@ -12,7 +12,7 @@
     {{if not $f.Conns}}
     <div class="alert alert-info">
       {{template "icon" "info"}}
-      <span>No connections yet. Permissions can still target <code class="code">*</code> (all connections), or <a href="/admin/connections/new" class="link">add a connection</a> first to scope them.</span>
+      <span>No connections yet. Permissions can still apply to all connections, or <a href="/admin/connections/new" class="link">add a connection</a> first to scope them.</span>
     </div>
     {{end}}
 
@@ -21,20 +21,15 @@
         <div class="card-header">
           <div>
             <h2 class="card-title">Details</h2>
-            <p class="card-sub">Shown to admins when assigning groups to users.</p>
+            <p class="card-sub">Shown when assigning groups to users.</p>
           </div>
           {{with $f.Group}}<p class="hidden text-xs text-muted sm:block">Created {{date .CreatedAt}} · Updated {{ago .UpdatedAt}}</p>{{end}}
         </div>
-        <div class="card-body grid gap-5 md:grid-cols-2">
-          <div class="field">
+        <div class="card-body">
+          <div class="field max-w-xl">
             <label class="label" for="group-name">Name</label>
             <input class="input" id="group-name" name="name" value="{{$f.Name}}" required maxlength="64" autocomplete="off" {{if $f.IsNew}}autofocus{{end}} placeholder="Shop read-only">
             <p class="hint">Up to 64 characters, unique across groups.</p>
-          </div>
-          <div class="field">
-            <label class="label" for="group-description">Description</label>
-            <input class="input" id="group-description" name="description" value="{{$f.Description}}" autocomplete="off" placeholder="Support team, read access to orders">
-            <p class="hint">Optional. Who this group is for.</p>
           </div>
         </div>
       </section>
@@ -43,7 +38,7 @@
         <div class="card-header flex-wrap gap-3">
           <div>
             <h2 class="card-title">Permissions</h2>
-            <p class="card-sub">Each row grants a MongoDB role on a database, or one collection of it.</p>
+            <p class="card-sub">Each row grants a MongoDB role on a connection, database or collection. Leave empty for all.</p>
           </div>
           <button type="button" class="btn btn-secondary btn-sm active:scale-[0.98]" data-clone-template="#group-grant-tpl" data-clone-into="#group-grants">
             {{template "icon" "plus"}}
@@ -59,7 +54,7 @@
         </div>
         <template id="group-grant-tpl">{{template "group_form.grant" (dict "G" $f.Blank "Conns" $f.Conns "Roles" $f.Roles)}}</template>
         <p class="border-t border-border px-5 py-3 text-xs text-muted sm:px-6">
-          Use <code class="code">*</code> as the database to cover every database on the connection. Leave the collection empty to cover the whole database.
+          Leave empty for all: an empty connection, database, collection or role covers every one of them. All databases does not include <code class="code">admin</code>, <code class="code">local</code> or <code class="code">config</code>; name them to grant them.
         </p>
       </section>
 
@@ -169,7 +164,7 @@
         <ol class="grid gap-4 text-sm">
           <li class="flex gap-3"><span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-xs font-medium text-accent">1</span><span class="text-muted">Add one row per connection and database the group needs. Pick <span class="text-fg">All connections</span> to apply a row everywhere.</span></li>
           <li class="flex gap-3"><span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-xs font-medium text-accent">2</span><span class="text-muted">Save, then open each user and tick the groups they belong to.</span></li>
-          <li class="flex gap-3"><span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-xs font-medium text-accent">3</span><span class="text-muted">Users get the combined access of all their groups. Admins always have full access.</span></li>
+          <li class="flex gap-3"><span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-xs font-medium text-accent">3</span><span class="text-muted">Users get the combined access of all their groups. The administrator always has full access.</span></li>
         </ol>
       </div>
     </section>
@@ -179,8 +174,8 @@
 {{end}}
 
 {{define "group_form.grant"}}{{$cur := .G.Conn}}{{$role := .G.Role}}
-<div class="grid grid-cols-2 gap-3 px-5 py-4 sm:px-6 @min-[68rem]:grid-cols-[repeat(12,minmax(0,1fr))_2.5rem] @min-[68rem]:items-center @min-[68rem]:gap-x-2 @min-[68rem]:py-3" data-grant-row>
-  <label class="field col-span-2 @min-[68rem]:col-span-4">
+<div class="grid grid-cols-1 gap-3 px-5 py-4 sm:px-6 @min-[28rem]:grid-cols-2 @min-[68rem]:grid-cols-[repeat(12,minmax(0,1fr))_2.5rem] @min-[68rem]:items-center @min-[68rem]:gap-x-2 @min-[68rem]:py-3" data-grant-row>
+  <label class="field col-span-full @min-[68rem]:col-span-4">
     <span class="label @min-[68rem]:sr-only">Connection</span>
     {{$known := eq $cur "*"}}{{range .Conns}}{{if eq .ID $cur}}{{$known = true}}{{end}}{{end}}
     <select class="select" name="grant_conn" data-conn-select>
@@ -191,14 +186,14 @@
   </label>
   <label class="field @min-[68rem]:col-span-3">
     <span class="label @min-[68rem]:sr-only">Database</span>
-    <input class="input font-mono placeholder:font-sans" name="grant_db" value="{{.G.DB}}" placeholder="Database or *" autocomplete="off" autocapitalize="none" spellcheck="false" data-db-input>
+    <input class="input font-mono placeholder:font-sans" name="grant_db" value="{{if ne .G.DB "*"}}{{.G.DB}}{{end}}" placeholder="All databases" autocomplete="off" autocapitalize="none" spellcheck="false" data-db-input>
   </label>
   <label class="field @min-[68rem]:col-span-3">
     <span class="label @min-[68rem]:sr-only">Collection</span>
     <input class="input font-mono placeholder:font-sans" name="grant_coll" value="{{.G.Collection}}" placeholder="All collections" autocomplete="off" autocapitalize="none" spellcheck="false">
   </label>
   {{/* Role + remove share the last row when stacked; "contents" lets both join the 12-col grid when wide. */}}
-  <div class="col-span-2 flex items-end gap-2 @min-[68rem]:contents">
+  <div class="col-span-full flex items-end gap-2 @min-[68rem]:contents">
     <label class="field min-w-0 flex-1 @min-[68rem]:col-span-2">
       <span class="label @min-[68rem]:sr-only">Role</span>
       <select class="select" name="grant_role">
@@ -208,6 +203,11 @@
     <button type="button" class="btn btn-ghost btn-icon mb-0.5 @min-[68rem]:mb-0" data-remove-closest="[data-grant-row]" aria-label="Remove permission" title="Remove permission">
       {{template "icon" "x"}}
     </button>
+  </div>
+  <p class="col-span-full text-xs break-words text-muted empty:hidden" data-grant-preview></p>
+  <div class="alert alert-error col-span-full" role="alert" data-grant-warning {{if not (and (eq .G.Conn "*") (eq .G.DB "*") (eq .G.Collection "") (eq (print .G.Role) "*"))}}hidden{{end}}>
+    {{template "icon" "alert"}}
+    <span>This row grants full data access: every role on every database of every connection.</span>
   </div>
 </div>
 {{end}}

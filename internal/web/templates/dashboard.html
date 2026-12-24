@@ -1,5 +1,4 @@
 {{define "actions"}}
-{{with .Conn}}{{template "connBadge" .}}{{end}}
 {{if .Data.CanCreate}}
 <button type="button" class="btn btn-primary active:scale-[0.98]" data-dialog-open="dlg-new-db">
   {{template "icon" "plus"}}
@@ -33,6 +32,7 @@
     {{end}}
   </div>
   {{else}}
+  {{if $.User.IsAdmin}}
   <div class="col-span-12 xl:col-span-8">
     <div class="alert alert-warning h-full" role="status">
       {{template "icon" "alert"}}
@@ -40,18 +40,23 @@
     </div>
   </div>
   {{end}}
+  {{end}}
   <div class="col-span-12 {{if .Info}}sm:col-span-4{{else}}sm:col-span-6{{end}} xl:col-span-2">
     {{template "stat" (dict "Label" "Databases" "Value" (num (len .Databases)) "Sub" "visible to you" "Icon" "database")}}
   </div>
   <div class="col-span-12 {{if .Info}}sm:col-span-4{{else}}sm:col-span-6{{end}} xl:col-span-2">
+    {{if .HasSize}}
     {{template "stat" (dict "Label" "Total size" "Value" (bytes .TotalSize) "Sub" "on disk" "Icon" "layers")}}
+    {{else}}
+    {{template "stat" (dict "Label" "Total size" "Value" "—" "Sub" "Not available" "Icon" "layers")}}
+    {{end}}
   </div>
 
   <section class="card col-span-12 min-w-0" aria-labelledby="dbs-title">
     <div class="card-header flex-wrap items-center gap-3">
       <div class="min-w-0">
         <h2 id="dbs-title" class="card-title">Databases</h2>
-        <p class="card-sub">{{num (len .Databases)}} {{if eq (len .Databases) 1}}database{{else}}databases{{end}} · {{bytes .TotalSize}} on disk</p>
+        <p class="card-sub">{{num (len .Databases)}} {{if eq (len .Databases) 1}}database{{else}}databases{{end}}{{if .HasSize}} · {{bytes .TotalSize}} on disk{{end}}</p>
       </div>
       {{if .Databases}}
       <div class="relative w-full sm:w-72">
@@ -81,7 +86,7 @@
                 {{if .Empty}}<span class="badge badge-gray">empty</span>{{end}}
               </a>
             </td>
-            <td class="text-right whitespace-nowrap text-muted tabular-nums">{{bytes .SizeOnDisk}}</td>
+            <td class="text-right whitespace-nowrap text-muted tabular-nums">{{if .ShowSize}}{{bytes .SizeOnDisk}}{{else}}—{{end}}</td>
             <td class="text-right">
               <a href="{{dbURL $conn .Name}}" class="btn btn-ghost btn-sm active:scale-[0.98]" aria-label="Open collections of {{.Name}}">
                 Collections
@@ -106,7 +111,7 @@
       {{else if $.User.IsAdmin}}
       {{template "empty" (dict "Title" "No databases" "Text" "This server has no databases yet." "Icon" "database")}}
       {{else}}
-      {{template "empty" (dict "Title" "No databases available" "Text" "None of your groups grants access to a database on this connection. Ask an administrator to add you to a group." "Icon" "lock")}}
+      {{template "empty" (dict "Title" "No databases available" "Text" "None of your groups grants access to a database on this connection. Ask the administrator to add you to a group." "Icon" "lock")}}
       {{end}}
     </div>
     {{end}}

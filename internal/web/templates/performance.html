@@ -1,0 +1,70 @@
+{{define "scripts"}}<script src="/static/perf.js?v={{.AssetVer}}" defer></script>{{end}}
+
+{{define "actions"}}
+<span class="inline-flex items-center gap-2 text-sm text-muted tabular-nums">
+  <span class="size-2 shrink-0 rounded-full bg-faint" data-perf-dot aria-hidden="true"></span>
+  <span data-perf-status>Connecting…</span>
+</span>
+<button type="button" class="btn btn-secondary max-sm:h-11" data-perf-toggle>Pause</button>
+{{end}}
+
+{{define "content"}}
+<div data-perf data-url="{{connURL .CurrentConn}}/performance/data">
+  <noscript><div class="alert alert-warning mb-4">{{template "icon" "alert"}}<span>Live charts need JavaScript.</span></div></noscript>
+  <div class="alert alert-error mb-4" role="alert" data-perf-error hidden>
+    {{template "icon" "alert"}}
+    <span class="min-w-0 break-words" data-perf-error-text></span>
+  </div>
+
+  <div class="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6">
+    {{template "perfChart" (dict "ID" "ops" "Title" "Operations" "Sub" "Per second, by type" "Class" "md:col-span-2")}}
+    {{template "perfChart" (dict "ID" "connections" "Title" "Connections" "Sub" "Open client connections" "Class" "")}}
+    {{template "perfChart" (dict "ID" "memory" "Title" "Memory" "Sub" "Used by the MongoDB process" "Class" "")}}
+    {{template "perfChart" (dict "ID" "network" "Title" "Network" "Sub" "Traffic per second" "Class" "")}}
+    {{template "perfChart" (dict "ID" "clients" "Title" "Active and queued clients" "Sub" "Reading and writing right now, or waiting to" "Class" "")}}
+
+    <section class="card min-w-0 overflow-hidden md:col-span-2">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Slow operations</h2>
+          <p class="card-sub">Running for 1 second or more</p>
+        </div>
+        <a href="{{connURL .CurrentConn}}/ops" class="btn btn-secondary max-sm:h-11">Current ops</a>
+      </div>
+      <p class="card-body text-sm text-muted" data-ops-note>Waiting for the first sample…</p>
+      <div class="card-body" data-ops-empty hidden>
+        {{template "empty" (dict "Title" "No slow operations" "Text" "Nothing has been running for 1 second or more." "Icon" "activity")}}
+      </div>
+      <ul class="divide-y divide-border" data-ops-list hidden></ul>
+    </section>
+  </div>
+</div>
+{{end}}
+
+{{define "perfChart"}}
+<section class="card min-w-0 {{.Class}}" data-chart="{{.ID}}">
+  <div class="card-header">
+    <div class="min-w-0">
+      <h2 class="card-title">{{.Title}}</h2>
+      <p class="card-sub">{{.Sub}}</p>
+    </div>
+    <p class="text-xl font-semibold tracking-tight text-fg tabular-nums" data-chart-value>—</p>
+  </div>
+  <div class="card-body grid gap-4">
+    <div class="flex gap-2">
+      <div class="flex h-40 w-14 shrink-0 flex-col justify-between text-right text-[11px] leading-none text-faint tabular-nums" aria-hidden="true">
+        <span data-y-max></span>
+        <span data-y-mid></span>
+        <span>0</span>
+      </div>
+      <div class="min-w-0 flex-1">
+        <svg class="block h-40 w-full overflow-visible" viewBox="0 0 600 160" preserveAspectRatio="none" role="img" aria-label="{{.Title}} over the last 2 minutes">
+          <path class="stroke-border" fill="none" vector-effect="non-scaling-stroke" d="M0 0H600M0 80H600M0 160H600"/>
+        </svg>
+        <div class="mt-1.5 flex justify-between text-[11px] text-faint" aria-hidden="true"><span>2 min ago</span><span>now</span></div>
+      </div>
+    </div>
+    <ul class="flex flex-wrap gap-x-5 gap-y-1.5 text-xs" data-chart-legend></ul>
+  </div>
+</section>
+{{end}}

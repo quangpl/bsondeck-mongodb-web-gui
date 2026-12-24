@@ -1,0 +1,38 @@
+{{define "content"}}
+{{$d := .Data}}
+{{$base := collURL $.CurrentConn $.CurrentDB $.CurrentColl}}
+{{template "collTabs" (dict "Conn" $.CurrentConn "DB" $.CurrentDB "Coll" $.CurrentColl "Active" "documents" "IsView" true "User" $.User)}}
+
+<form method="post" action="{{$base}}/view" class="card" data-loading>
+  <div class="card-header">
+    <div class="min-w-0">
+      <h2 class="card-title">Edit view</h2>
+      <p class="card-sub">Changes apply to everyone who reads <span class="code break-all">{{$.CurrentColl}}</span>.</p>
+    </div>
+    <button type="button" class="btn btn-ghost btn-sm h-11 sm:h-8" data-format-json="#view-pipeline">{{template "icon" "braces"}}Format</button>
+  </div>
+  <div class="card-body grid gap-5">
+    <div class="field sm:max-w-sm">
+      <label class="label" for="view-source">Source</label>
+      <select id="view-source" name="source" class="select" required>
+        {{range $d.Sources}}<option value="{{.}}"{{if eq . $d.Source}} selected{{end}}>{{.}}</option>{{end}}
+      </select>
+    </div>
+    <div class="field">
+      <label class="label" for="view-pipeline">Pipeline</label>
+      <textarea id="view-pipeline" name="pipeline" rows="14" class="textarea min-h-56" spellcheck="false" autocomplete="off" data-json{{if $d.Error}} aria-invalid="true" aria-describedby="view-error"{{end}}>{{$d.Pipeline}}</textarea>
+      <p class="hint">A JSON array of stages; empty shows every document. <span class="code">$out</span> and <span class="code">$merge</span> aren't allowed in views.</p>
+      {{with $d.Error}}
+      <div id="view-error" role="alert" class="alert alert-error">
+        {{template "icon" "alert"}}
+        <p class="min-w-0 break-words whitespace-pre-wrap">{{.}}</p>
+      </div>
+      {{end}}
+    </div>
+  </div>
+  <div class="flex flex-wrap justify-end gap-2 border-t border-border px-5 py-4 sm:px-6">
+    <a class="btn btn-ghost h-11 sm:h-10" href="{{$base}}">Cancel</a>
+    <button type="submit" class="btn btn-primary h-11 sm:h-10">{{template "icon" "check"}}Save view</button>
+  </div>
+</form>
+{{end}}

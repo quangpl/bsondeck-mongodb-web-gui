@@ -2,6 +2,7 @@ package web
 
 import (
 	"bufio"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -26,7 +27,15 @@ type docsBase struct {
 	IsView bool
 }
 
-type docsQueryForm struct{ Filter, Project, Sort, Collation, Skip, Limit string }
+type docsQueryForm struct{ Filter, Project, Sort, Collation, Skip, Limit, MaxTimeMS string }
+
+// Fields is the query bar as form values, for the save-favorite dialog.
+func (f docsQueryForm) Fields() map[string]string {
+	return map[string]string{
+		"filter": f.Filter, "project": f.Project, "sort": f.Sort, "collation": f.Collation,
+		"skip": f.Skip, "limit": f.Limit, "maxTimeMS": f.MaxTimeMS,
+	}
+}
 
 type docsCollectionData struct {
 	docsBase
@@ -40,6 +49,8 @@ type docsCollectionData struct {
 	Error                                                             string
 	Back                                                              string // current raw query, so row deletes return to the same page
 	PrevURL, NextURL, TableURL, JSONURL, ResetURL, BulkURL, ExportURL string
+	Saved                                                             savedPanel
+	CanEditView                                                       bool
 }
 
 type docsDocData struct {
@@ -63,7 +74,7 @@ type docsBulkData struct {
 
 type docsImportData struct {
 	docsBase
-	Filter, Project, Sort string
+	Filter, Project, Sort, Collation, MaxTimeMS string
 }
 
 // docsLoad fetches the collection info every collection page needs (404 when missing).
@@ -73,6 +84,7 @@ func (s *Server) docsLoad(w http.ResponseWriter, r *http.Request) (docsBase, boo
 		s.serverError(w, r, err)
 		return docsBase{}, false
 	}
+	s.hideSource(r, r.PathValue("db"), info)
 	return docsBase{Info: info, IsView: info.Type == "view"}, true
 }
 
@@ -139,10 +151,36 @@ func docsParseQuery(v url.Values) (explorer.Query, error) {
 	if err != nil {
 		return explorer.Query{}, err
 	}
+	maxTimeMS, err := docsInt(v.Get("maxTimeMS"), "Max time")
+	if err != nil {
+		return explorer.Query{}, err
+	}
 	return explorer.Query{
 		Filter: v.Get("filter"), Project: v.Get("project"), Sort: v.Get("sort"), Collation: v.Get("collation"),
-		Skip: skip, Limit: limit,
+		Skip: skip, Limit: limit, MaxTimeMS: maxTimeMS,
 	}, nil
+}
+
+// docsEJSON parses an Extended JSON object or array for an audit snapshot, keeping the text when it is neither.
+func docsEJSON(s string) any {
+	if strings.HasPrefix(strings.TrimSpace(s), "[") {
+		if a, err := explorer.ParseArray(s); err == nil {
+			return a
+		}
+	} else if d, err := explorer.ParseDoc(s); err == nil {
+		return d
+	}
+	return s
+}
+
+// docsSnapshot reads a document for the audit log. Both results are empty when it can't be read;
+// the operation being audited then reports the problem itself.
+func (s *Server) docsSnapshot(r *http.Request, id string) (idText, json string) {
+	doc, err := s.exp(r).GetDoc(r.Context(), r.PathValue("db"), r.PathValue("coll"), id)
+	if err != nil {
+		return "", ""
+	}
+	return doc.IDText, doc.JSON
 }
 
 // docsUserErr reports whether err is caused by user input (bad JSON, rejected query/write) and its message.
@@ -179,7 +217,7 @@ func (s *Server) handleCollection(w http.ResponseWriter, r *http.Request) {
 	cu := collURL(s.connID(r), db, coll)
 	d := docsCollectionData{
 		docsBase: base,
-		Q:        docsQueryForm{v.Get("filter"), v.Get("project"), v.Get("sort"), v.Get("collation"), v.Get("skip"), v.Get("limit")},
+		Q:        docsQueryForm{v.Get("filter"), v.Get("project"), v.Get("sort"), v.Get("collation"), v.Get("skip"), v.Get("limit"), v.Get("maxTimeMS")},
 		View:     "table",
 		Back:     r.URL.RawQuery,
 	}
@@ -191,11 +229,12 @@ func (s *Server) handleCollection(w http.ResponseWriter, r *http.Request) {
 	d.ResetURL = docsURL(cu, nil, "view", v.Get("view"))
 	d.BulkURL = docsURL(cu+"/bulk", nil, "filter", strings.TrimSpace(d.Q.Filter))
 	carry := url.Values{}
-	for _, k := range []string{"filter", "project", "sort"} {
+	for _, k := range []string{"filter", "project", "sort", "collation", "maxTimeMS"} {
 		carry.Set(k, strings.TrimSpace(v.Get(k)))
 	}
 	d.ExportURL = docsURL(cu+"/import", carry, "", "")
-	d.OptionsOpen = strings.TrimSpace(d.Q.Project+d.Q.Sort+d.Q.Collation+d.Q.Skip) != "" || (d.Q.Limit != "" && d.Q.Limit != "20")
+	d.OptionsOpen = strings.TrimSpace(d.Q.Project+d.Q.Sort+d.Q.Collation+d.Q.Skip+d.Q.MaxTimeMS) != "" || (d.Q.Limit != "" && d.Q.Limit != "20")
+	d.CanEditView = base.IsView && s.canEditView(r, db, coll, base.Info.ViewOn)
 
 	q, err := docsParseQuery(v)
 	d.LimitValue = q.Limit
@@ -220,6 +259,12 @@ func (s *Server) handleCollection(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d.Error, status = msg, http.StatusBadRequest
+	} else if sameOrigin(r) {
+		s.recordFind(r, v)
+	}
+	if d.Saved, err = s.savedList(r, auth.SavedFind); err != nil {
+		s.serverError(w, r, err)
+		return
 	}
 	if p := d.Page; p != nil {
 		if p.HasPrev {
@@ -287,6 +332,7 @@ func (s *Server) handleInsertDocs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input := r.FormValue("doc")
+	a := auditFrom(r)
 	ids, err := s.exp(r).InsertDocs(r.Context(), db, coll, input)
 	if err != nil {
 		msg, ok := docsUserErr(err)
@@ -294,8 +340,15 @@ func (s *Server) handleInsertDocs(w http.ResponseWriter, r *http.Request) {
 			s.serverError(w, r, err)
 			return
 		}
+		a.Failed, a.Error = true, msg
 		s.docsRenderDoc(w, r, http.StatusUnprocessableEntity, docsDocData{docsBase: base, New: true, Input: input, Error: msg})
 		return
+	}
+	a.Summary = "Inserted " + docsPlural(int64(len(ids)), "document")
+	if len(ids) == 1 {
+		a.Target, a.After = s.docsSnapshot(r, ids[0])
+	} else {
+		a.After = input
 	}
 	cu := collURL(s.connID(r), db, coll)
 	if len(ids) == 1 {
@@ -331,9 +384,18 @@ func (s *Server) handleSaveDoc(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	doc, err := s.exp(r).GetDoc(r.Context(), db, coll, id)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	a := auditFrom(r)
+	a.Target, a.Before = doc.IDText, doc.JSON
 	input := r.FormValue("doc")
-	err := s.exp(r).ReplaceDoc(r.Context(), db, coll, id, input)
+	err = s.exp(r).ReplaceDoc(r.Context(), db, coll, id, input)
 	if err == nil {
+		a.Summary = "Updated document " + doc.IDText
+		_, a.After = s.docsSnapshot(r, id)
 		s.flashRedirect(w, r, collURL(s.connID(r), db, coll)+"/d/"+id, "success", "Document saved")
 		return
 	}
@@ -342,11 +404,7 @@ func (s *Server) handleSaveDoc(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	doc, err := s.exp(r).GetDoc(r.Context(), db, coll, id)
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
+	a.Failed, a.Error, a.After = true, msg, input
 	s.docsRenderDoc(w, r, http.StatusUnprocessableEntity, docsDocData{docsBase: base, Doc: doc, Input: input, Error: msg})
 }
 
@@ -356,6 +414,8 @@ func (s *Server) handleDeleteDoc(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	back := docsBackURL(collURL(s.connID(r), db, coll), r.FormValue("back"))
+	a := auditFrom(r)
+	a.Target, a.Before = s.docsSnapshot(r, r.PathValue("id"))
 	if err := s.exp(r).DeleteDoc(r.Context(), db, coll, r.PathValue("id")); err != nil {
 		msg, ok := docsUserErr(err)
 		if !ok {
@@ -365,6 +425,7 @@ func (s *Server) handleDeleteDoc(w http.ResponseWriter, r *http.Request) {
 		s.flashRedirect(w, r, back, "error", msg)
 		return
 	}
+	a.Summary = "Deleted document " + a.Target
 	s.flashRedirect(w, r, back, "success", "Document deleted")
 }
 
@@ -405,6 +466,8 @@ func (s *Server) handleUpdateMany(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	filter, update, upsert := strings.TrimSpace(r.FormValue("filter")), r.FormValue("update"), r.FormValue("upsert") != ""
+	a := auditFrom(r)
+	shown := cmp.Or(filter, "{}")
 	res, err := s.exp(r).UpdateMany(r.Context(), db, coll, filter, update, upsert)
 	if err != nil {
 		msg, ok := docsUserErr(err)
@@ -412,9 +475,15 @@ func (s *Server) handleUpdateMany(w http.ResponseWriter, r *http.Request) {
 			s.serverError(w, r, err)
 			return
 		}
+		a.Failed, a.Error, a.Summary = true, msg, "Update documents matching "+shown
 		s.docsRenderBulk(w, r, http.StatusUnprocessableEntity, docsBulkData{Filter: filter, Update: update, Upsert: upsert, UpdateError: msg})
 		return
 	}
+	a.Summary = fmt.Sprintf("Updated %s (matched %d) matching %s", docsPlural(res.Modified+res.Upserted, "document"), res.Matched, shown)
+	a.After = explorer.ToJSON(bson.D{
+		{Key: "filter", Value: docsEJSON(shown)}, {Key: "update", Value: docsEJSON(update)}, {Key: "upsert", Value: upsert},
+		{Key: "matched", Value: res.Matched}, {Key: "modified", Value: res.Modified}, {Key: "upserted", Value: res.Upserted},
+	}, true)
 	msg := fmt.Sprintf("Matched %d, modified %d", res.Matched, res.Modified)
 	if res.Upserted > 0 {
 		msg += fmt.Sprintf(", upserted %d", res.Upserted)
@@ -428,6 +497,8 @@ func (s *Server) handleDeleteMany(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	filter := strings.TrimSpace(r.FormValue("filter"))
+	a := auditFrom(r)
+	shown := cmp.Or(filter, "{}")
 	n, err := s.exp(r).DeleteMany(r.Context(), db, coll, filter)
 	if err != nil {
 		msg, ok := docsUserErr(err)
@@ -435,9 +506,12 @@ func (s *Server) handleDeleteMany(w http.ResponseWriter, r *http.Request) {
 			s.serverError(w, r, err)
 			return
 		}
+		a.Failed, a.Error, a.Summary = true, msg, "Delete documents matching "+shown
 		s.docsRenderBulk(w, r, http.StatusUnprocessableEntity, docsBulkData{Filter: filter, DeleteError: msg})
 		return
 	}
+	a.Summary = "Deleted " + docsPlural(n, "document") + " matching " + shown
+	a.After = explorer.ToJSON(bson.D{{Key: "filter", Value: docsEJSON(shown)}, {Key: "deleted", Value: n}}, true)
 	s.flashRedirect(w, r, docsURL(collURL(s.connID(r), db, coll), nil, "filter", filter), "success", "Deleted "+docsPlural(n, "document"))
 }
 
@@ -451,7 +525,10 @@ func (s *Server) handleImportPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := r.URL.Query()
-	d := docsImportData{docsBase: base, Filter: v.Get("filter"), Project: v.Get("project"), Sort: v.Get("sort")}
+	d := docsImportData{
+		docsBase: base, Filter: v.Get("filter"), Project: v.Get("project"), Sort: v.Get("sort"),
+		Collation: v.Get("collation"), MaxTimeMS: v.Get("maxTimeMS"),
+	}
 	s.render(w, r, http.StatusOK, "import", View{Title: coll, Crumbs: s.docsCrumbs(r, Crumb{Label: "Import / Export"}), Data: d})
 }
 
@@ -467,10 +544,11 @@ func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
 	}
 	format := r.FormValue("format")
 	var src io.Reader
+	name := "pasted data"
 	if file, hdr, err := r.FormFile("file"); err == nil {
 		defer file.Close()
 		if hdr.Size > 0 {
-			src = file
+			src, name = file, hdr.Filename
 			if format == "" && strings.HasSuffix(strings.ToLower(hdr.Filename), ".csv") {
 				format = "csv"
 			}
@@ -491,7 +569,10 @@ func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
 		s.flashRedirect(w, r, page, "error", "Unsupported import format")
 		return
 	}
+	a := auditFrom(r)
+	a.Target = name
 	n, err := s.exp(r).Import(r.Context(), db, coll, src, format)
+	a.Summary = fmt.Sprintf("Imported %s from %s (%s)", docsPlural(n, "document"), name, format)
 	if err != nil {
 		msg, ok := docsUserErr(err)
 		if !ok {
@@ -525,6 +606,12 @@ func (x *docsLazyWriter) Write(p []byte) (int, error) {
 }
 
 func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
+	if !sameOrigin(r) {
+		// Not an export and not the user's doing, so nothing is recorded under their name.
+		auditFrom(r).Skip = true
+		http.Error(w, "Start exports from MongoView.", http.StatusForbidden)
+		return
+	}
 	db, coll := r.PathValue("db"), r.PathValue("coll")
 	if !s.can(w, r, auth.ActFind, db, coll) {
 		return
@@ -551,7 +638,10 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusBadRequest, "Unsupported export format")
 		return
 	}
-	lw := &docsLazyWriter{w: w, ctype: ctype, disp: mime.FormatMediaType("attachment", map[string]string{"filename": coll + "." + format})}
+	a := auditFrom(r)
+	a.Target = coll + "." + format
+	a.Summary = fmt.Sprintf("Exported %s.%s as %s matching %s", db, coll, format, cmp.Or(strings.TrimSpace(q.Filter), "{}"))
+	lw := &docsLazyWriter{w: w, ctype: ctype, disp: mime.FormatMediaType("attachment", map[string]string{"filename": a.Target})}
 	bw := bufio.NewWriterSize(lw, 64<<10)
 	err = s.exp(r).Export(r.Context(), db, coll, q, format, bw)
 	if err == nil {
@@ -563,6 +653,7 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// Headers are already sent; a truncated download is the only signal left for the client.
+		a.Failed, a.Error = true, userMessage(err)
 		log.Printf("export %s.%s: %v", db, coll, err)
 		return
 	}

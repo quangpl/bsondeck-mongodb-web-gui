@@ -61,9 +61,14 @@
         <label for="doc-editor" class="card-title">{{if $d.New}}Document JSON{{else if $canEdit}}Edit document{{else}}Document{{end}}</label>
         <p class="card-sub">{{if $d.New}}One document, or an array to insert many.{{else if $canEdit}}Saving replaces the whole document.{{else}}Viewing only.{{end}}</p>
       </div>
-      {{if $canEdit}}
-      <button type="button" class="btn btn-ghost btn-sm" data-format-json="#doc-editor">{{template "icon" "code"}}Format</button>
-      {{end}}
+      <div class="flex gap-1">
+        {{if not $d.New}}
+        <button type="button" class="btn btn-ghost btn-sm h-11 sm:h-8" data-copy-from="#doc-editor">{{template "icon" "copy"}}Copy document</button>
+        {{end}}
+        {{if $canEdit}}
+        <button type="button" class="btn btn-ghost btn-sm h-11 sm:h-8" data-format-json="#doc-editor">{{template "icon" "code"}}Format</button>
+        {{end}}
+      </div>
     </div>
     <div class="card-body field">
       <textarea id="doc-editor" name="doc" class="textarea min-h-80" rows="18" spellcheck="false" autocomplete="off" autocapitalize="off" data-json{{if not $canEdit}} readonly{{end}}{{if $d.New}} placeholder='{"name": "Ada", "createdAt": ISODate("2024-01-01T00:00:00Z")}'{{end}}>{{$d.Input}}</textarea>

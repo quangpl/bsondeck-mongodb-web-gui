@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -21,21 +20,36 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
-const importBatch = 1000
+const (
+	importBatch      = 1000
+	importBatchBytes = 16 << 20 // documents of a wide file fill memory long before importBatch
+)
+
+const (
+	csvMaxColumns = 4000 // matching a cell to its field is quadratic in the columns
+	csvMaxDepth   = 100  // MongoDB's nesting limit; csvSet recurses once per level
+	csvMaxPath    = 1024 // bytes of a dotted column name; nested paths repeat their parents' names
+)
 
 // importer buffers parsed documents and inserts them in ordered batches.
 type importer struct {
 	ctx      context.Context
 	c        *mongo.Collection
-	batch    []any
+	batch    []any    // bson.Raw
+	bytes    int      // marshalled size of batch
 	labels   []string // where each buffered document came from, for error messages
 	inserted int64
 }
 
 func (im *importer) add(doc bson.D, label string) error {
-	im.batch = append(im.batch, doc)
+	raw, err := bson.Marshal(doc)
+	if err != nil {
+		return &InputError{Msg: fmt.Sprintf("Import stopped at %s: %v", label, err)}
+	}
+	im.batch = append(im.batch, bson.Raw(raw))
 	im.labels = append(im.labels, label)
-	if len(im.batch) >= importBatch {
+	im.bytes += len(raw)
+	if len(im.batch) >= importBatch || im.bytes >= importBatchBytes {
 		return im.flush()
 	}
 	return nil
@@ -60,7 +74,8 @@ func (im *importer) flush() error {
 		return asInputErr(err)
 	}
 	im.inserted += int64(len(im.batch))
-	im.batch, im.labels = im.batch[:0], im.labels[:0]
+	clear(im.batch) // release the documents
+	im.batch, im.labels, im.bytes = im.batch[:0], im.labels[:0], 0
 	return nil
 }
 
@@ -108,6 +123,9 @@ type lineCounter struct {
 }
 
 func (l *lineCounter) Read(p []byte) (int, error) {
+	// Small reads keep the decoder's read-ahead, copied for every line number, small even
+	// after a large value has grown its buffer.
+	p = p[:min(len(p), 4096)]
 	n, err := l.r.Read(p)
 	l.lines += int64(bytes.Count(p[:n], []byte{'\n'}))
 	return n, err
@@ -174,6 +192,9 @@ func importCSV(br *bufio.Reader, im *importer) error {
 	if err != nil {
 		return &InputError{Msg: "Invalid CSV: " + err.Error()}
 	}
+	if len(header) > csvMaxColumns {
+		return &InputError{Msg: fmt.Sprintf("CSV header: more than %d columns.", csvMaxColumns)}
+	}
 	cols := make([][]string, len(header))
 	seen := map[string]bool{}
 	for i, h := range header {
@@ -185,9 +206,15 @@ func importCSV(br *bufio.Reader, im *importer) error {
 			return &InputError{Msg: fmt.Sprintf("CSV header: column %q appears twice.", h)}
 		}
 		seen[h] = true
+		if strings.Count(h, ".") >= csvMaxDepth {
+			return &InputError{Msg: fmt.Sprintf("CSV header: column %d is nested more than %d levels.", i+1, csvMaxDepth)}
+		}
 		cols[i] = strings.Split(h, ".")
 	}
 	for {
+		if err := im.ctx.Err(); err != nil {
+			return err
+		}
 		rec, err := cr.Read()
 		if errors.Is(err, io.EOF) {
 			return nil
@@ -275,7 +302,7 @@ func (e *Explorer) Export(ctx context.Context, db, coll string, q Query, format 
 	}
 	if q.MaxTimeMS > 0 {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, time.Duration(q.MaxTimeMS)*time.Millisecond)
+		ctx, cancel = context.WithTimeout(ctx, maxTime(q.MaxTimeMS))
 		defer cancel()
 	}
 	o := pq.findOptions().SetBatchSize(importBatch)
@@ -334,18 +361,30 @@ func exportCSV(ctx context.Context, cur *mongo.Cursor, bw *bufio.Writer) error {
 	var head []map[string]string
 	var cols []string
 	seen := map[string]bool{}
-	for len(head) < importBatch && cur.Next(ctx) {
+	for size := 0; len(head) < importBatch && size < maxResultBytes && cur.Next(ctx); {
+		size += len(cur.Current)
 		row := map[string]string{}
-		csvFlatten(cur.Current, "", row, func(k string) {
+		err := csvFlatten(cur.Current, "", row, func(k string) {
+			size += len(k) // every row holds its own copy of its paths
 			if !seen[k] {
 				seen[k] = true
 				cols = append(cols, k)
 			}
 		})
+		if err != nil {
+			return err
+		}
+		if len(cols) > csvMaxColumns {
+			return errCSVColumns()
+		}
 		head = append(head, row)
 	}
 	cw := csv.NewWriter(bw)
-	if err := cw.Write(cols); err != nil {
+	names := make([]string, len(cols))
+	for i, c := range cols {
+		names[i] = csvSafe(c)
+	}
+	if err := cw.Write(names); err != nil {
 		return err
 	}
 	rec := make([]string, len(cols))
@@ -362,7 +401,9 @@ func exportCSV(ctx context.Context, cur *mongo.Cursor, bw *bufio.Writer) error {
 	}
 	for cur.Next(ctx) {
 		row := map[string]string{}
-		csvFlatten(cur.Current, "", row, func(string) {})
+		if err := csvFlatten(cur.Current, "", row, func(string) {}); err != nil {
+			return err
+		}
 		if err := writeRow(row); err != nil {
 			return err
 		}
@@ -371,20 +412,36 @@ func exportCSV(ctx context.Context, cur *mongo.Cursor, bw *bufio.Writer) error {
 	return cw.Error()
 }
 
-func csvFlatten(doc bson.Raw, prefix string, row map[string]string, onKey func(string)) {
+func errCSVColumns() error {
+	return &InputError{Msg: fmt.Sprintf("CSV export supports at most %d columns. Use a projection or export JSON.", csvMaxColumns)}
+}
+
+// csvFlatten fills row with doc's leaf values by dotted path. It stops at the first path
+// or column count over the limits, before building the rest.
+func csvFlatten(doc bson.Raw, prefix string, row map[string]string, onKey func(string)) error {
 	elems, _ := doc.Elements()
 	for _, el := range elems {
-		key := prefix + el.Key()
+		name := el.Key()
+		if len(prefix)+len(name) > csvMaxPath {
+			return &InputError{Msg: fmt.Sprintf("CSV export supports field paths of at most %d bytes. Use a projection or export JSON.", csvMaxPath)}
+		}
+		key := prefix + name
 		v := el.Value()
 		if sub, ok := v.DocumentOK(); ok {
 			if inner, _ := sub.Elements(); len(inner) > 0 {
-				csvFlatten(sub, key+".", row, onKey)
+				if err := csvFlatten(sub, key+".", row, onKey); err != nil {
+					return err
+				}
 				continue
 			}
 		}
 		onKey(key)
 		row[key] = csvCell(v)
+		if len(row) > csvMaxColumns {
+			return errCSVColumns()
+		}
 	}
+	return nil
 }
 
 func csvCell(v bson.RawValue) string {
@@ -392,7 +449,7 @@ func csvCell(v bson.RawValue) string {
 	case bson.TypeNull, bson.TypeUndefined:
 		return ""
 	case bson.TypeString:
-		return v.StringValue()
+		return csvSafe(v.StringValue())
 	case bson.TypeBoolean:
 		return strconv.FormatBool(v.Boolean())
 	case bson.TypeInt32:
@@ -409,4 +466,12 @@ func csvCell(v bson.RawValue) string {
 		return v.Time().UTC().Format("2006-01-02T15:04:05.000Z07:00")
 	}
 	return ToJSON(v, false)
+}
+
+// csvSafe quotes text that a spreadsheet would run as a formula.
+func csvSafe(s string) string {
+	if t := strings.TrimLeft(s, " \n"); t != "" && strings.IndexByte("=+-@\t\r", t[0]) >= 0 {
+		return "'" + s
+	}
+	return s
 }

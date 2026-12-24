@@ -1,0 +1,105 @@
+{{define "actions"}}
+{{with .Data}}
+{{if .User}}<a href="/admin/users/{{.ID}}" class="btn btn-secondary max-sm:h-11">{{template "icon" "edit"}}Edit user</a>{{end}}
+<a href="{{.LogsURL}}" class="btn btn-primary max-sm:h-11">{{template "icon" "clock"}}All logs for this user</a>
+{{end}}
+{{end}}
+
+{{define "content"}}
+{{$d := .Data}}{{$a := $d.Activity}}
+<div class="grid gap-4 md:gap-6">
+  <section class="card overflow-hidden">
+    <div class="card-header"><h2 class="card-title">Profile</h2></div>
+    <dl class="card-body grid grid-cols-2 gap-5 text-sm lg:grid-cols-4">
+      <div>
+        <dt class="section-label">Role</dt>
+        <dd class="mt-1.5">{{if not $d.User}}<span class="text-muted">—</span>{{else if $d.User.IsAdmin}}<span class="badge badge-accent">Administrator</span>{{else}}<span class="badge badge-gray">User</span>{{end}}</dd>
+      </div>
+      <div>
+        <dt class="section-label">Status</dt>
+        <dd class="mt-1.5">{{if not $d.User}}<span class="badge badge-amber">Deleted</span>{{else if $d.User.Disabled}}<span class="badge badge-red">Disabled</span>{{else}}<span class="badge badge-green">Active</span>{{end}}</dd>
+      </div>
+      <div>
+        <dt class="section-label">Created</dt>
+        <dd class="mt-1.5 font-medium">{{if $d.User}}{{date $d.User.CreatedAt}}{{else}}—{{end}}</dd>
+      </div>
+      <div>
+        <dt class="section-label">Last sign-in</dt>
+        <dd class="mt-1.5 font-medium"{{if $d.User}} title="{{date $d.User.LastLoginAt}}"{{end}}>{{if $d.User}}{{ago $d.User.LastLoginAt}}{{else}}—{{end}}</dd>
+      </div>
+    </dl>
+  </section>
+
+  {{if $d.User}}
+  <section class="card overflow-hidden">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">What this user can do</h2>
+        <p class="card-sub">The combined permissions of their groups.</p>
+      </div>
+    </div>
+    <div class="card-body grid gap-4">
+      {{if $d.User.IsAdmin}}
+      <p class="text-sm">Full access to every connection and database, plus users, groups, connections, logs, server status, operations and the shell.</p>
+      {{else}}
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="section-label">Groups</span>
+        {{range $d.Groups}}<a href="/admin/groups/{{.ID}}" class="badge badge-gray hover:underline max-sm:h-11">{{.Name}}</a>{{else}}<span class="text-sm text-muted">None</span>{{end}}
+      </div>
+      {{if $d.Access}}
+      <ul class="divide-y divide-border text-sm">
+        {{range $d.Access}}
+        <li class="py-3 break-words"><span class="font-medium">{{.Role}}</span> on {{.Scope}}{{with .Description}}<span class="block text-muted">{{.}}.</span>{{end}}</li>
+        {{end}}
+      </ul>
+      {{else}}
+      <p class="text-sm text-muted">No access yet: this user can sign in but cannot open any connection.</p>
+      {{end}}
+      {{if $d.User.Disabled}}<p class="text-sm text-muted">The account is disabled, so none of this applies until it is enabled again.</p>{{end}}
+      {{end}}
+    </div>
+  </section>
+  {{end}}
+
+  <div class="grid grid-cols-2 gap-4 md:gap-6 lg:grid-cols-4">
+    {{template "stat" (dict "Label" "Total actions" "Value" (num $a.Total))}}
+    {{template "stat" (dict "Label" "Failed" "Value" (num $a.Failed))}}
+    {{template "stat" (dict "Label" "First activity" "Value" (ago $a.FirstAt) "Sub" (date $a.FirstAt))}}
+    {{template "stat" (dict "Label" "Last activity" "Value" (ago $a.LastAt) "Sub" (date $a.LastAt))}}
+  </div>
+  <div class="flex flex-wrap gap-2">
+    {{if $a.Failed}}<a href="{{$d.FailedURL}}" class="btn btn-secondary max-sm:h-11">Show failed actions</a>{{end}}
+    <a href="{{$d.SignInsURL}}" class="btn btn-secondary max-sm:h-11">Show failed sign-ins for this name</a>
+  </div>
+
+  {{if $d.ByAction}}
+  <section class="card overflow-hidden">
+    <div class="card-header"><h2 class="card-title">By action</h2></div>
+    <ul class="grid gap-x-6 px-5 py-3 text-sm sm:grid-cols-2 sm:px-6 lg:grid-cols-3">
+      {{range $d.ByAction}}
+      <li>
+        <a href="{{.URL}}" class="flex h-11 items-center justify-between gap-3 hover:underline">
+          <span class="truncate">{{.Label}}</span><span class="font-medium tabular-nums">{{num .Count}}</span>
+        </a>
+      </li>
+      {{end}}
+    </ul>
+  </section>
+  {{end}}
+
+  <section class="card overflow-hidden">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">Recent activity</h2>
+        <p class="card-sub">The latest entries, newest first.</p>
+      </div>
+      <a href="{{$d.LogsURL}}" class="link text-sm">View all</a>
+    </div>
+    {{if $d.Recent}}
+    {{template "logsTable" $d.Recent}}
+    {{else}}
+    <div class="card-body">{{template "empty" (dict "Title" "No activity yet" "Text" "Actions by this user will appear here." "Icon" "clock")}}</div>
+    {{end}}
+  </section>
+</div>
+{{end}}

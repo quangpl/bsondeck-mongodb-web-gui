@@ -449,11 +449,15 @@ type Doc struct {
 	Raw    bson.Raw
 }
 
-const cellMaxRunes = 80
+const (
+	cellMaxRunes = 80
+	// Indentation can multiply the size of a deeply nested document many times over.
+	indentMaxBytes = 256 << 10
+)
 
 // DocFrom prepares a raw document for display.
 func DocFrom(raw bson.Raw) Doc {
-	d := Doc{Raw: raw, JSON: ToJSON(raw, true), Cells: map[string]Cell{}}
+	d := Doc{Raw: raw, JSON: ToJSON(raw, len(raw) <= indentMaxBytes), Cells: map[string]Cell{}}
 	if elems, err := raw.Elements(); err == nil {
 		for _, el := range elems {
 			d.Cells[el.Key()] = cellOf(el.Value())
@@ -563,6 +567,8 @@ func ValidateCollName(name string) error {
 		return &InputError{Msg: "Collection name is required."}
 	case len(name) > 255:
 		return &InputError{Msg: "Collection name must be at most 255 bytes."}
+	case name == "." || name == "..":
+		return &InputError{Msg: `Collection name cannot be "." or "..".`}
 	case strings.Contains(name, "$"):
 		return &InputError{Msg: "Collection name cannot contain \"$\"."}
 	case strings.Contains(name, "\x00"):

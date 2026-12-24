@@ -3,10 +3,12 @@ services:
     build: .
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      # Reachable from this machine only; put an HTTPS proxy in front to expose it.
+      - "127.0.0.1:8080:8080"
     environment:
       MONGOVIEW_ADMIN_USER: admin
-      MONGOVIEW_ADMIN_PASSWORD: ${MONGOVIEW_ADMIN_PASSWORD:-changeme123}
+      # Empty: a random password is generated and printed once, see `docker compose logs mongoview`.
+      MONGOVIEW_ADMIN_PASSWORD: ${MONGOVIEW_ADMIN_PASSWORD:-}
     volumes:
       # Users, groups, sessions and connection strings live here; back it up.
       - mongoview-data:/data

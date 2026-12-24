@@ -32,6 +32,103 @@
 </li>
 {{end}}
 
+{{/* planTree renders an explain plan stage (explorer.PlanStage) and its inputs. */}}
+{{define "planTree"}}
+<div class="p-4 sm:p-5">
+  <h3 class="section-label">Plan stages</h3>
+  <p class="mt-1 text-xs text-muted">Indented stages feed their output into the stage above.</p>
+  <ul class="mt-3 grid gap-2">{{template "planTree.node" .}}</ul>
+</div>
+{{end}}
+
+{{define "planTree.node"}}
+<li class="min-w-0">
+  <div class="rounded-xl border border-border bg-bg-subtle px-3 py-2">
+    <div class="flex min-w-0 flex-wrap items-center gap-2">
+      <span class="badge {{if eq .Stage "COLLSCAN"}}badge-amber{{else if eq .Stage "IXSCAN"}}badge-green{{else}}badge-gray{{end}} font-mono">{{.Stage}}</span>
+      {{with .IndexName}}<span class="min-w-0 text-xs text-muted">index <span class="code break-all text-fg">{{.}}</span></span>{{end}}
+    </div>
+    {{if .HasStats}}
+    <dl class="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums">
+      <div class="flex gap-1"><dt class="text-muted">Returned</dt><dd class="font-medium">{{num .NReturned}}</dd></div>
+      <div class="flex gap-1"><dt class="text-muted">Docs examined</dt><dd class="font-medium">{{num .DocsExamined}}</dd></div>
+      <div class="flex gap-1"><dt class="text-muted">Keys examined</dt><dd class="font-medium">{{num .KeysExamined}}</dd></div>
+      <div class="flex gap-1"><dt class="text-muted">Time</dt><dd class="font-medium">{{num .Millis}} ms</dd></div>
+    </dl>
+    {{end}}
+    {{with .Detail}}<p class="mt-1.5 font-mono text-xs break-all text-muted">{{.}}</p>{{end}}
+  </div>
+  {{with .Children}}
+  <ul class="mt-2 ml-1 grid gap-2 border-l-2 border-border pl-2 sm:ml-3 sm:pl-4">{{range .}}{{template "planTree.node" .}}{{end}}</ul>
+  {{end}}
+</li>
+{{end}}
+
+{{/* savedPanel lists the favorites and history of one collection (savedPanel). Applying only fills the form. */}}
+{{define "savedPanel"}}
+<details class="group/saved card">
+  <summary class="flex min-h-12 cursor-pointer list-none flex-wrap items-center gap-2 px-5 py-3 select-none sm:px-6 [&::-webkit-details-marker]:hidden">
+    <span class="text-faint transition-transform group-open/saved:rotate-90">{{template "icon" "chevron-right"}}</span>
+    <span class="card-title">History &amp; favorites</span>
+    <span class="badge badge-gray tabular-nums">{{len .Favorites}} saved</span>
+    <span class="badge badge-gray tabular-nums">{{len .History}} recent</span>
+  </summary>
+  <div class="grid border-t border-border lg:grid-cols-2">
+    {{template "savedPanel.list" (dict "Title" "Favorites" "Items" .Favorites "Back" .Back "Empty" "Save a query under a name to find it here.")}}
+    {{template "savedPanel.list" (dict "Title" "Recent" "Items" .History "Back" .Back "Empty" "Queries you run appear here. The default query is not recorded.")}}
+  </div>
+</details>
+{{end}}
+
+{{define "savedPanel.list"}}
+<section class="min-w-0 p-4 sm:p-5">
+  <h3 class="section-label">{{.Title}}</h3>
+  {{if .Items}}
+  <ul class="mt-2 max-h-80 divide-y divide-border overflow-y-auto">
+    {{range $item := .Items}}
+    <li class="flex items-center gap-2 py-1.5">
+      <a href="{{.URL}}" class="min-h-11 min-w-0 flex-1 rounded-lg px-2 py-1 transition-colors hover:bg-hover" title="Apply: {{.Preview}}">
+        {{with .Name}}<span class="block truncate text-sm font-medium">{{.}}</span>{{end}}
+        <span class="block truncate font-mono text-xs text-muted">{{.Preview}}</span>
+        <span class="block text-[11px] text-faint">{{ago .At}}</span>
+      </a>
+      <form method="post" action="{{.DeleteURL}}"{{if .Name}} data-confirm="Delete favorite “{{.Name}}”?" data-confirm-danger{{end}}>
+        <input type="hidden" name="back" value="{{$.Back}}">
+        <button type="submit" class="btn btn-ghost btn-icon h-11 hover:text-danger sm:h-10" title="Delete" aria-label="Delete {{if .Name}}favorite {{.Name}}{{else}}history entry{{end}}">{{template "icon" "trash"}}</button>
+      </form>
+    </li>
+    {{end}}
+  </ul>
+  {{else}}
+  <p class="mt-2 text-sm text-muted">{{.Empty}}</p>
+  {{end}}
+</section>
+{{end}}
+
+{{/* saveQueryDialog saves the current values of the form matched by .From as a favorite. */}}
+{{define "saveQueryDialog"}}
+<dialog id="dlg-save-query" class="dialog-panel max-w-md" aria-labelledby="dlg-save-query-title">
+  <form method="post" action="{{.Action}}" data-loading data-fill-from="{{.From}}">
+    <input type="hidden" name="kind" value="{{.Kind}}">
+    {{range $name, $value := .Fields}}<input type="hidden" name="{{$name}}" value="{{$value}}">{{end}}
+    <div class="border-b border-border px-5 py-4 sm:px-6">
+      <h2 id="dlg-save-query-title" class="text-base font-semibold tracking-tight">Save to favorites</h2>
+      <p class="mt-1 text-sm text-muted">Only you can see it. A favorite with the same name is replaced.</p>
+    </div>
+    <div class="px-5 py-5 sm:px-6">
+      <div class="field">
+        <label class="label" for="save-query-name">Name</label>
+        <input id="save-query-name" name="name" class="input" required maxlength="64" autocomplete="off" autofocus>
+      </div>
+    </div>
+    <div class="flex justify-end gap-2 border-t border-border px-5 py-4 sm:px-6">
+      <button type="button" class="btn btn-secondary h-11 sm:h-10" data-dialog-close>Cancel</button>
+      <button type="submit" class="btn btn-primary h-11 sm:h-10">Save</button>
+    </div>
+  </form>
+</dialog>
+{{end}}
+
 {{define "stat"}}
 <div class="card card-body flex flex-col">
   {{with .Icon}}<div class="stat-icon">{{template "icon" (dict "Name" . "Class" "size-5")}}</div>{{end}}
@@ -40,8 +137,6 @@
   {{with .Sub}}<p class="mt-1 text-xs text-muted">{{.}}</p>{{end}}
 </div>
 {{end}}
-
-{{define "connBadge"}}<span class="badge {{envBadge .Env}}">{{envLabel .Env}}</span>{{end}}
 
 {{define "icon"}}{{$n := .}}{{$c := "size-4"}}{{if ne (printf "%T" .) "string"}}{{$n = .Name}}{{with .Class}}{{$c = .}}{{end}}{{end -}}
 <svg class="{{$c}} shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

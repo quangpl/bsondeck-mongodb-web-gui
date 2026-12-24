@@ -247,6 +247,8 @@ type CreateCollOpts struct {
 	TimeField, MetaField, Granularity            string
 	ExpireAfterSeconds                           int64
 	Validator, ValidationLevel, ValidationAction string
+	Collation                                    string // JSON document; empty = server default
+	Clustered                                    bool   // store documents in a clustered index on _id
 }
 
 func (e *Explorer) CreateCollection(ctx context.Context, db, name string, o CreateCollOpts) error {
@@ -295,6 +297,16 @@ func (e *Explorer) CreateCollection(ctx context.Context, db, name string, o Crea
 	if len(validator) > 0 {
 		opts.SetValidator(validator)
 	}
+	_, collation, err := parseCollation(o.Collation)
+	if err != nil {
+		return err
+	}
+	if collation != nil {
+		opts.SetCollation(collation)
+	}
+	if o.Clustered {
+		opts.SetClusteredIndex(bson.D{{Key: "key", Value: bson.D{{Key: "_id", Value: 1}}}, {Key: "unique", Value: true}})
+	}
 	if o.ValidationLevel != "" {
 		if !validLevel(o.ValidationLevel) {
 			return &InputError{Msg: "Validation level must be off, strict or moderate."}
@@ -328,6 +340,13 @@ func (e *Explorer) CreateView(ctx context.Context, db, name, source, pipeline st
 }
 
 func (e *Explorer) RenameCollection(ctx context.Context, db, from, to string) error {
+	// The server splits a namespace at its first dot, so db must not contain one.
+	if err := ValidateDBName(db); err != nil {
+		return err
+	}
+	if err := ValidateCollName(from); err != nil {
+		return err
+	}
 	if err := ValidateCollName(to); err != nil {
 		return err
 	}

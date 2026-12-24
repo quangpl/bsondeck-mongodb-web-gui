@@ -18,7 +18,7 @@ const adminDefaultCommand = "{\n  \"ping\": 1\n}"
 // adminOnly is a defensive re-check of the middleware admin gate.
 func (s *Server) adminOnly(w http.ResponseWriter, r *http.Request) bool {
 	if u := s.user(r); u == nil || !u.IsAdmin() {
-		s.fail(w, r, http.StatusForbidden, "Only administrators can access this page.")
+		s.fail(w, r, http.StatusForbidden, "Only the administrator can access this page.")
 		return false
 	}
 	return true
@@ -41,7 +41,6 @@ type adminUserRow struct {
 
 type adminUsersData struct {
 	Users    []adminUserRow
-	Admins   int
 	Disabled int
 	Groups   int
 }
@@ -60,9 +59,6 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request) {
 	data := adminUsersData{Users: make([]adminUserRow, 0, len(users)), Groups: len(groups)}
 	for _, u := range users {
 		row := adminUserRow{User: u, Self: u.ID == me.ID, Admin: u.IsAdmin()}
-		if row.Admin {
-			data.Admins++
-		}
 		if u.Disabled {
 			data.Disabled++
 		}
@@ -75,7 +71,7 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, http.StatusOK, "users", View{
 		Title:    "Users",
-		Subtitle: "Admins have full access everywhere. Users get access through the groups you assign them.",
+		Subtitle: "The administrator has full access everywhere. Users get access through the groups you assign them.",
 		Crumbs:   []Crumb{{Label: "Admin"}, {Label: "Users"}},
 		Data:     data,
 	})
@@ -84,57 +80,36 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request) {
 // ---- user form ----
 
 type adminGroupOption struct {
-	ID, Name, Description string
-	Summary               []string // first two grants, human-readable
-	More                  int
+	ID, Name string
+	Summary  []string // first two grants, human-readable
+	More     int
 }
 
 type adminUserForm struct {
 	IsNew    bool
 	ID       string
 	Username string
-	Role     string
+	Admin    bool     // editing the administrator account, which only offers a password change
 	Groups   []string // selected group IDs
 	Disabled bool
-	Self     bool
 	User     *auth.User
 	Error    string
 	Options  []adminGroupOption
 }
 
-func adminGrantText(g auth.Grant, connNames map[string]string) string {
-	var scope string
-	switch {
-	case g.DB == "*" && g.Collection != "":
-		scope = g.Collection + " in all databases"
-	case g.DB == "*":
-		scope = "all databases"
-	case g.Collection != "":
-		scope = g.DB + "." + g.Collection
-	default:
-		scope = g.DB
-	}
-	conn := "all connections"
-	if g.Conn != "*" {
-		conn = cmp.Or(connNames[g.Conn], "removed connection")
-	}
-	return fmt.Sprintf("%s on %s · %s", g.Role, scope, conn)
-}
-
 func (s *Server) renderUserForm(w http.ResponseWriter, r *http.Request, status int, f *adminUserForm) {
-	conns := s.store.ListConnections()
-	connNames := make(map[string]string, len(conns))
-	for _, c := range conns {
-		connNames[c.ID] = c.Name
+	if f.Error != "" {
+		auditFrom(r).Error = f.Error
 	}
+	connNames := s.groupConnNames()
 	for _, g := range s.store.ListGroups() {
-		o := adminGroupOption{ID: g.ID, Name: g.Name, Description: g.Description}
+		o := adminGroupOption{ID: g.ID, Name: g.Name}
 		for i, gr := range g.Grants {
 			if i == 2 {
 				o.More = len(g.Grants) - 2
 				break
 			}
-			o.Summary = append(o.Summary, adminGrantText(gr, connNames))
+			o.Summary = append(o.Summary, grantText(gr, connNames))
 		}
 		f.Options = append(f.Options, o)
 	}
@@ -149,19 +124,33 @@ func (s *Server) renderUserForm(w http.ResponseWriter, r *http.Request, status i
 	})
 }
 
+// userAudit is the audit view of an account; it never includes the password hash.
+type userAudit struct {
+	Username string    `json:"username"`
+	Role     auth.Role `json:"role"`
+	Disabled bool      `json:"disabled"`
+	Groups   []string  `json:"groups"`
+}
+
+func (s *Server) userAudit(u *auth.User) userAudit {
+	names := []string{}
+	for _, g := range s.store.ListGroups() {
+		if slices.Contains(u.Groups, g.ID) {
+			names = append(names, g.Name)
+		}
+	}
+	return userAudit{Username: u.Username, Role: u.Role, Disabled: u.Disabled, Groups: names}
+}
+
 func adminReadForm(r *http.Request) *adminUserForm {
 	return &adminUserForm{
 		Username: strings.TrimSpace(r.PostFormValue("username")),
-		Role:     r.PostFormValue("role"),
 		Groups:   r.PostForm["groups"],
 		Disabled: r.PostFormValue("disabled") != "",
 	}
 }
 
 func (s *Server) adminValidateForm(f *adminUserForm) string {
-	if f.Role != string(auth.RoleAdmin) && f.Role != string(auth.RoleUser) {
-		return "Choose a role for this user."
-	}
 	for _, id := range f.Groups {
 		if _, err := s.store.GetGroup(id); err != nil {
 			return "One of the selected groups no longer exists. Review the selection and save again."
@@ -171,8 +160,7 @@ func (s *Server) adminValidateForm(f *adminUserForm) string {
 }
 
 func adminIsUserError(err error) bool {
-	for _, e := range []error{auth.ErrUsernameTaken, auth.ErrLastAdmin, auth.ErrWeakPassword, auth.ErrInvalidUsername,
-		auth.ErrInvalidGrant, auth.ErrInvalidRole} {
+	for _, e := range []error{auth.ErrUsernameTaken, auth.ErrAdminProtected, auth.ErrWeakPassword, auth.ErrInvalidUsername} {
 		if errors.Is(err, e) {
 			return true
 		}
@@ -197,7 +185,7 @@ func (s *Server) handleNewUser(w http.ResponseWriter, r *http.Request) {
 	if !s.adminOnly(w, r) {
 		return
 	}
-	s.renderUserForm(w, r, http.StatusOK, &adminUserForm{IsNew: true, Role: string(auth.RoleUser)})
+	s.renderUserForm(w, r, http.StatusOK, &adminUserForm{IsNew: true})
 }
 
 func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
@@ -210,9 +198,17 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	f := adminReadForm(r)
 	f.IsNew = true
+	rec := auditFrom(r)
+	rec.Target, rec.Summary = f.Username, "Create user "+f.Username
 	if f.Error = s.adminValidateForm(f); f.Error == "" {
-		_, err := s.store.CreateUser(f.Username, r.PostFormValue("password"), auth.Role(f.Role), f.Groups)
+		u, err := s.store.CreateUser(f.Username, r.PostFormValue("password"), f.Groups)
 		if err == nil {
+			after := s.userAudit(u)
+			rec.Target, rec.After = u.Username, auditJSON(after)
+			rec.Summary = "Created user " + u.Username + " with no groups"
+			if len(after.Groups) > 0 {
+				rec.Summary = "Created user " + u.Username + " in groups: " + strings.Join(after.Groups, ", ")
+			}
 			s.flashRedirect(w, r, "/admin/users", "success", fmt.Sprintf("User %s created.", f.Username))
 			return
 		}
@@ -236,10 +232,9 @@ func (s *Server) handleEditUser(w http.ResponseWriter, r *http.Request) {
 	s.renderUserForm(w, r, http.StatusOK, &adminUserForm{
 		ID:       u.ID,
 		Username: u.Username,
-		Role:     string(u.Role),
+		Admin:    u.IsAdmin(),
 		Groups:   u.Groups,
 		Disabled: u.Disabled,
-		Self:     u.ID == s.user(r).ID,
 		User:     u,
 	})
 }
@@ -252,22 +247,39 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	rec := auditFrom(r)
+	rec.Target, rec.Summary = u.Username, "Update user "+u.Username
+	// The store only refuses to disable the administrator; groups must not be assigned to it either.
+	if u.IsAdmin() {
+		s.flashRedirect(w, r, "/admin/users/"+u.ID, "error", "The administrator always has full access; only its password can be changed.")
+		return
+	}
 	if err := r.ParseForm(); err != nil {
 		s.fail(w, r, http.StatusBadRequest, "Invalid form submission.")
 		return
 	}
 	f := adminReadForm(r)
-	f.ID, f.Username, f.User, f.Self = u.ID, u.Username, u, u.ID == s.user(r).ID
-	f.Error = s.adminValidateForm(f)
-	if f.Error == "" && f.Self && f.Role != string(auth.RoleAdmin) {
-		f.Error = "You can't remove your own admin role. Ask another admin to do it."
-	}
-	if f.Error == "" && f.Self && f.Disabled {
-		f.Error = "You can't disable your own account."
-	}
-	if f.Error == "" {
-		err := s.store.UpdateUser(u.ID, auth.Role(f.Role), f.Groups, f.Disabled)
+	f.ID, f.Username, f.User = u.ID, u.Username, u
+	before := s.userAudit(u)
+	if f.Error = s.adminValidateForm(f); f.Error == "" {
+		err := s.store.UpdateUser(u.ID, f.Groups, f.Disabled)
 		if err == nil {
+			updated, err := s.store.GetUser(u.ID)
+			if err != nil {
+				s.serverError(w, r, err)
+				return
+			}
+			after := s.userAudit(updated)
+			changes := listChanges("groups", before.Groups, after.Groups)
+			if before.Disabled != after.Disabled {
+				if after.Disabled {
+					changes = append(changes, "disabled the account")
+				} else {
+					changes = append(changes, "enabled the account")
+				}
+			}
+			rec.Before, rec.After = auditJSON(before), auditJSON(after)
+			rec.Summary = "Updated user " + u.Username + ": " + cmp.Or(strings.Join(changes, "; "), "no changes")
 			s.flashRedirect(w, r, "/admin/users", "success", fmt.Sprintf("Saved changes to %s.", u.Username))
 			return
 		}
@@ -288,8 +300,11 @@ func (s *Server) handleSetUserPassword(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	rec := auditFrom(r)
+	rec.Target = u.Username
 	// Resetting your own password here would end your own session; the account page handles that flow.
 	if u.ID == s.user(r).ID {
+		rec.Failed, rec.Error = true, "Not done: your own password is changed from the account page"
 		s.flashRedirect(w, r, "/account", "info", "Change your own password from your account page.")
 		return
 	}
@@ -302,6 +317,7 @@ func (s *Server) handleSetUserPassword(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	rec.Summary = "Reset the password of " + u.Username + " and signed them out"
 	s.flashRedirect(w, r, back, "success", fmt.Sprintf("Password reset. %s was signed out of all sessions.", u.Username))
 }
 
@@ -313,19 +329,18 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	back := "/admin/users/" + u.ID
-	if u.ID == s.user(r).ID {
-		s.flashRedirect(w, r, back, "error", "You can't delete your own account.")
-		return
-	}
+	rec := auditFrom(r)
+	rec.Target, rec.Summary = u.Username, "Delete user "+u.Username
+	before := s.userAudit(u)
 	if err := s.store.DeleteUser(u.ID); err != nil {
-		if errors.Is(err, auth.ErrLastAdmin) {
-			s.flashRedirect(w, r, back, "error", userMessage(err))
+		if errors.Is(err, auth.ErrAdminProtected) {
+			s.flashRedirect(w, r, "/admin/users/"+u.ID, "error", userMessage(err))
 			return
 		}
 		s.serverError(w, r, err)
 		return
 	}
+	rec.Before, rec.Summary = auditJSON(before), "Deleted user "+u.Username
 	s.flashRedirect(w, r, "/admin/users", "success", fmt.Sprintf("User %s deleted.", u.Username))
 }
 
@@ -449,6 +464,7 @@ func (s *Server) handleKillOp(w http.ResponseWriter, r *http.Request) {
 		back += "?idle=1"
 	}
 	opid := strings.TrimSpace(r.PostFormValue("opid"))
+	auditFrom(r).Target = opid
 	if opid == "" {
 		s.flashRedirect(w, r, back, "error", "Missing operation id.")
 		return
@@ -497,6 +513,8 @@ func (s *Server) handleShell(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
 		d.DB = cmp.Or(strings.TrimSpace(r.PostFormValue("db")), "admin")
 		d.Command = r.PostFormValue("command")
+		rec := auditFrom(r)
+		rec.Summary = d.Command
 		if strings.TrimSpace(d.Command) == "" {
 			d.Error = "Enter a command document, for example { \"ping\": 1 }."
 		} else if err := explorer.ValidateDBName(d.DB); err != nil {
@@ -511,6 +529,8 @@ func (s *Server) handleShell(w http.ResponseWriter, r *http.Request) {
 				d.Ran, d.Result = true, res
 			}
 		}
+		// The page shows errors inline with status 200.
+		rec.Failed, rec.Error = d.Error != "", d.Error
 	}
 	// Listing errors only shrink the picker; the command itself reports real failures.
 	if dbs, err := ex.ListDatabases(r.Context()); err == nil {

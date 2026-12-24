@@ -19,9 +19,7 @@
       <thead>
         <tr>
           <th>Name</th>
-          <th>Environment</th>
           <th>Connection string</th>
-          <th>Description</th>
           <th>Groups</th>
           <th>Created</th>
           <th class="text-right"><span class="sr-only">Actions</span></th>
@@ -36,9 +34,7 @@
               <a href="/admin/connections/{{.ID}}" class="font-medium whitespace-nowrap text-fg hover:underline">{{.Name}}</a>
             </div>
           </td>
-          <td>{{template "connBadge" .}}</td>
           <td class="max-w-xs"><code class="code block truncate text-xs" title="{{.Redacted}}">{{.Redacted}}</code></td>
-          <td class="max-w-sm text-muted">{{if .Description}}<span class="line-clamp-2">{{.Description}}</span>{{else}}<span class="text-faint">None</span>{{end}}</td>
           <td class="whitespace-nowrap">
             {{if .Groups}}<span class="badge badge-gray">{{.Groups}} {{if eq .Groups 1}}group{{else}}groups{{end}}</span>{{else}}<span class="text-faint">Not granted</span>{{end}}
           </td>

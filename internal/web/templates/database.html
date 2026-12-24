@@ -110,6 +110,9 @@
           {{end}}
           <td>
             <div class="flex justify-end gap-1">
+              {{if and $isView (can $.User "createCollection" $conn $db "") (can $.User "createCollection" $conn $db .Name) (can $.User "find" $conn $db .ViewOn)}}
+              <a class="btn btn-ghost btn-sm h-11 sm:h-8" href="{{collURL $conn $db .Name}}/view">{{template "icon" "edit"}} Edit pipeline</a>
+              {{end}}
               {{if and (eq .Type "collection") (can $.User "renameCollectionSameDB" $conn $db .Name)}}
               <button type="button" class="btn btn-ghost btn-sm active:scale-[0.98]" data-dialog-open="dlg-rename-{{$i}}">{{template "icon" "edit"}} Rename</button>
               {{end}}
@@ -200,6 +203,22 @@
         <input id="nc-name" name="name" class="input font-mono" required maxlength="255" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="orders" autofocus>
         <p class="hint">No <span class="code">$</span>; can't start with <span class="code">system.</span></p>
       </div>
+
+      <details class="group rounded-xl border border-border">
+        {{template "database.summary" (dict "Title" "Collation and clustering" "Text" "Language-aware sorting, or documents stored in _id order")}}
+        <div class="space-y-3 border-t border-border px-4 py-4">
+          <div class="field">
+            <label class="label" for="nc-collation">Collation</label>
+            <input id="nc-collation" name="collation" class="input font-mono" autocomplete="off" spellcheck="false" placeholder='{"locale": "en", "strength": 2}'>
+            <p class="hint">Default for queries and indexes. Cannot be changed later.</p>
+          </div>
+          <label class="flex min-h-11 items-center gap-2 text-[13px]">
+            <input type="checkbox" name="clustered" value="1" class="checkbox">
+            Clustered collection on <span class="code">_id</span>
+          </label>
+          <p class="hint">Needs MongoDB 5.3 or later. Not for capped or time series collections.</p>
+        </div>
+      </details>
 
       <details class="group rounded-xl border border-border">
         {{template "database.summary" (dict "Title" "Capped" "Text" "Fixed size; oldest documents are overwritten first")}}

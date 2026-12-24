@@ -1,18 +1,21 @@
 # MongoView
 
-A fast, self-hosted web GUI for MongoDB. Single Go binary, server-rendered UI, multiple connections managed in the browser, and permission groups that scope users to connections, databases and collections.
+A fast, self-hosted web GUI for MongoDB. Single Go binary, server-rendered UI, multiple connections managed in the browser, permission groups that scope users to connections, databases and collections, and an audit log of what everyone did.
 
 ## Features
 
-- **Multiple connections** — admins add, edit, test and delete MongoDB connections in the UI. Each connection carries an environment label (production, staging, development, local) shown as a colored badge everywhere, and a **Test connection** button reports the server version before you save.
-- **Permission groups** — admins bundle grants (connection + database + optional collection + MongoDB role) into groups; users are simply assigned groups.
+- **Multiple connections** — the admin adds, edits, tests and deletes MongoDB connections in the UI. A **Test connection** button reports the server version before you save.
+- **Permission groups** — the admin bundles grants (connection, database, optional collection, role) into groups; users are assigned groups. An empty field means all.
+- **Audit logs** — who did what, where and when, with before/after for changes, and an activity page for each user.
 - **Databases, collections & views** — browse, create, rename and drop; database and collection stats at a glance.
 - **Document CRUD** — table and JSON views, inline editing in MongoDB Extended JSON, insert, clone and delete.
-- **Query bar** — filter, projection, sort, collation, skip and limit.
-- **Explain plans** — inspect winning plans, index usage and execution stats.
+- **Query bar** — filter, projection, sort, collation, skip, limit and max time, with per-user history and saved favorites.
+- **Export to language** — turn a query or pipeline into MongoDB Shell, Node.js, Python, Java, C# or Go code.
+- **Explain plans** — stage tree with index usage and execution stats.
 - **Bulk operations** — update or delete every document matching a filter.
-- **Aggregation pipeline builder** — compose stages from snippets, run and inspect results; save a pipeline as a view.
-- **Schema analysis** — sample a collection to see field types, frequency and example values.
+- **Aggregation pipeline builder** — compose stages from snippets, preview the output of each stage, save pipelines, save as a view and edit a view's pipeline.
+- **Schema analysis** — sample a collection to see field types, frequency and example values; copy it as a JSON Schema or generate validation rules from it.
+- **Performance** — live charts of operations, connections, memory, network and slow operations (admin).
 - **Index management** — create and drop indexes, including unique, hidden, TTL and partial indexes.
 - **Validation rules** — edit `$jsonSchema` validators, validation level and action.
 - **Import / export** — JSON, NDJSON and CSV.
@@ -29,7 +32,7 @@ Start MongoView plus an example MongoDB with Docker Compose:
 MONGOVIEW_ADMIN_PASSWORD='choose-a-strong-password' docker compose up -d --build
 ```
 
-1. Open <http://localhost:8080> and sign in as `admin` with the password you chose (defaults to `changeme123` if unset — change it right away from the account page).
+1. Open <http://localhost:8080> and sign in as `admin` with the password you chose. If you set none, a random password is generated and printed once in the logs (`docker compose logs mongoview`). Compose publishes the port on `127.0.0.1` only; put a TLS reverse proxy in front to reach it from other machines.
 2. Go to **Connections → Add connection**, enter a name and the URI `mongodb://mongo:27017` (the bundled example server), click **Test connection**, then save.
 3. Pick the connection from the header switcher or the home page to start browsing.
 
@@ -61,7 +64,8 @@ All configuration is through environment variables.
 | `MONGOVIEW_ADMIN_PASSWORD` | _(random)_ | Password of the initial admin. Empty → a random password is generated and logged once. |
 | `MONGOVIEW_SESSION_TTL` | `24h` | Session lifetime (Go duration, e.g. `8h`, `30m`). |
 | `MONGOVIEW_SECURE_COOKIES` | `false` | Mark session cookies `Secure`. Set to `true` when served over HTTPS. |
-| `MONGO_URI` | _(none)_ | Optional. On first run, when no connections exist yet, creates a connection named `Default` (environment `local`) with this URI. Ignored afterwards. |
+| `MONGOVIEW_TRUSTED_PROXY` | `false` | Take the client address (sign-in limit and audit log) from the last `X-Forwarded-For` entry. Set to `true` only when every request comes through a reverse proxy that appends it. |
+| `MONGO_URI` | _(none)_ | Optional. On first run, when no connections exist yet, creates a connection named `Default` with this URI. Ignored afterwards. |
 
 Health check: `GET /healthz` returns `200` when MongoView is running and its database is usable. It does not contact MongoDB.
 
@@ -69,15 +73,15 @@ Health check: `GET /healthz` returns `200` when MongoView is running and its dat
 
 MongoView has its own user accounts, independent of MongoDB users.
 
-- **Admin** — full access to every connection, database and collection, plus server status, current operations, the command shell, and management of connections, groups and users.
+- **Admin** — exactly one account, the one created on first run. Full access to every connection, database and collection, plus server status, performance, current operations, the command shell, logs, and management of connections, groups and users. It cannot be deleted or disabled.
 - **User** — sees only what their groups grant. Connections, databases and collections outside those grants are hidden.
 
-Admins define **groups**. A group has a name, a description and a list of grants. Each grant is:
+The admin defines **groups**. A group has a name and a list of grants. In each grant an empty field (or `*`) means all:
 
-- **Connection** — one connection, or `*` for every connection.
-- **Database** — a database name, or `*` for every database.
-- **Collection** — optional; empty means the whole database.
-- **Role** — one of MongoDB's built-in database roles:
+- **Connection** — one connection, or all connections.
+- **Database** — a database name, or all databases. "All databases" does not include `admin`, `local` or `config`; name them to grant them. `system.*` collections need a grant that names the collection.
+- **Collection** — empty means the whole database.
+- **Role** — all roles, or one of:
 
 | Role | Capabilities |
 | --- | --- |
@@ -86,15 +90,19 @@ Admins define **groups**. A group has a name, a description and a list of grants
 | `dbAdmin` | Schema-level administration without data access: list collections, stats, create/drop/rename collections, manage indexes, edit validation rules. Cannot read or write documents. |
 | `dbOwner` | Everything in `readWrite` and `dbAdmin`, plus dropping the database. |
 
-When creating or editing a user, the admin just ticks the groups the user belongs to. A user's effective access is the **union** of the grants of all their groups: a user in one group with `read` on `sales` and another with `readWrite` on `sales.orders` can edit only `orders`.
+When creating or editing a user, the admin ticks the groups the user belongs to. A user's effective access is the **union** of the grants of all their groups: a user in one group with `read` on `sales` and another with `readWrite` on `sales.orders` can edit only `orders`.
 
 Deleting a group removes it from every user; deleting a connection removes its grants from every group.
 
 MongoView enforces these permissions itself and talks to each MongoDB server with the credentials in that connection's URI. That account therefore needs privileges covering everything you intend to expose through it — for example `root`, or `readWriteAnyDatabase` + `dbAdminAnyDatabase` + `clusterMonitor`.
 
+## Logs
+
+**Logs** (admin) lists sign-ins, failed sign-ins, refused access and every change, export, shell command and killed operation. Filter by user, action, connection, date and text; open an entry to compare before and after. Each user also has an activity page. Entries cannot be edited or deleted from the application, and passwords and connection-string credentials are masked. The log keeps document contents and grows without limit; protect and monitor the data directory.
+
 ## Data storage
 
-All application state — users, groups, sessions and connections — lives in a local SQLite database, `<MONGOVIEW_DATA_DIR>/mongoview.db`. No MongoDB database is used for MongoView's own data. The SQLite driver is pure Go, so the binary still builds without CGO.
+All application state — users, groups, sessions, connections, saved queries and the audit log — lives in a local SQLite database, `<MONGOVIEW_DATA_DIR>/mongoview.db`. No MongoDB database is used for MongoView's own data. The SQLite driver is pure Go, so the binary still builds without CGO.
 
 - The database runs in WAL mode, so `mongoview.db-wal` and `mongoview.db-shm` sit next to it; keep all three files together. The database file is created with mode `0600`.
 - Passwords are stored as bcrypt hashes. Session tokens are stored only as SHA-256 hashes; expired sessions are pruned automatically.
@@ -123,7 +131,9 @@ The compiled stylesheet `internal/web/static/app.css` is committed and embedded 
 - Serve MongoView behind HTTPS (reverse proxy or load balancer) and set `MONGOVIEW_SECURE_COOKIES=true`.
 - Change the initial admin password immediately, and give users only the groups they need.
 - Treat the data directory as a secret: it contains connection strings with credentials. The Docker image runs as a non-root user and keeps the file at `0600`.
-- Prefer MongoDB accounts scoped to what each connection needs over a single all-powerful account, and label production connections so they stand out.
+- Prefer MongoDB accounts scoped to what each connection needs over a single all-powerful account.
+- Failed sign-ins are limited per username and client address. Behind a reverse proxy every client has the proxy's address, so one client's failures can block everyone: set `MONGOVIEW_TRUSTED_PROXY=true`, and have the proxy preserve the `Host` header. Leave it `false` when clients can reach MongoView directly, or they can forge their address.
+- There is one admin and no second account that can reset its password: keep it somewhere safe.
 - State-changing requests are protected against cross-site request forgery via origin checks.
 - A strict Content Security Policy (`script-src 'self'`), `X-Frame-Options: DENY` and `nosniff` headers are sent on every response.
 - Session cookies are `HttpOnly` and `SameSite=Lax`.

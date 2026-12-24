@@ -14,9 +14,26 @@ import (
 )
 
 // Query is the user-facing query bar state. All document fields are Extended JSON strings.
+// MaxTimeMS 0 means the default deadline (none for exports); see maxTime.
 type Query struct {
 	Filter, Project, Sort, Collation string
 	Skip, Limit, MaxTimeMS           int64
+}
+
+const (
+	defaultMaxTime = time.Minute
+	maxMaxTime     = 10 * time.Minute
+)
+
+// maxTime turns a user-supplied maxTimeMS into an operation deadline.
+func maxTime(ms int64) time.Duration {
+	switch {
+	case ms <= 0:
+		return defaultMaxTime
+	case ms >= maxMaxTime.Milliseconds():
+		return maxMaxTime
+	}
+	return time.Duration(ms) * time.Millisecond
 }
 
 func (q *Query) normalize() {
@@ -29,9 +46,6 @@ func (q *Query) normalize() {
 	if q.Skip < 0 {
 		q.Skip = 0
 	}
-	if q.MaxTimeMS <= 0 {
-		q.MaxTimeMS = 15000
-	}
 }
 
 // Page is one page of query results plus pagination math for the UI.
@@ -43,6 +57,7 @@ type Page struct {
 	Took                         time.Duration
 	HasPrev, HasNext             bool
 	PrevSkip, NextSkip, From, To int64
+	Truncated                    bool // the page was cut short at maxResultBytes
 }
 
 type parsedQuery struct {
@@ -62,23 +77,33 @@ func parseQuery(q Query) (*parsedQuery, error) {
 	if pq.sort, err = ParseDoc(q.Sort); err != nil {
 		return nil, fieldInputErr("Sort", err)
 	}
-	if pq.collDoc, err = ParseDoc(q.Collation); err != nil {
-		return nil, fieldInputErr("Collation", err)
-	}
-	if len(pq.collDoc) > 0 {
-		raw, err := bson.Marshal(pq.collDoc)
-		if err != nil {
-			return nil, &InputError{Msg: "Collation: " + err.Error()}
-		}
-		pq.collation = &options.Collation{}
-		if err := bson.Unmarshal(raw, pq.collation); err != nil {
-			return nil, &InputError{Msg: "Collation: " + err.Error()}
-		}
-		if pq.collation.Locale == "" {
-			return nil, &InputError{Msg: `Collation: "locale" is required, e.g. {"locale": "en", "strength": 2}`}
-		}
+	if pq.collDoc, pq.collation, err = parseCollation(q.Collation); err != nil {
+		return nil, err
 	}
 	return &pq, nil
+}
+
+// parseCollation parses a collation document; empty input yields a nil collation.
+func parseCollation(s string) (bson.D, *options.Collation, error) {
+	d, err := ParseDoc(s)
+	if err != nil {
+		return nil, nil, fieldInputErr("Collation", err)
+	}
+	if len(d) == 0 {
+		return d, nil, nil
+	}
+	raw, err := bson.Marshal(d)
+	if err != nil {
+		return nil, nil, &InputError{Msg: "Collation: " + err.Error()}
+	}
+	c := &options.Collation{}
+	if err := bson.Unmarshal(raw, c); err != nil {
+		return nil, nil, &InputError{Msg: "Collation: " + err.Error()}
+	}
+	if c.Locale == "" {
+		return nil, nil, &InputError{Msg: `Collation: "locale" is required, e.g. {"locale": "en", "strength": 2}`}
+	}
+	return d, c, nil
 }
 
 func (pq *parsedQuery) findOptions() *options.FindOptionsBuilder {
@@ -144,13 +169,17 @@ func asInputErr(err error) error {
 	return err
 }
 
-// readRaws drains cur into owned copies. limit > 0 stops after limit documents and reports
-// whether more were available.
-func readRaws(ctx context.Context, cur *mongo.Cursor, limit int) ([]bson.Raw, bool, error) {
+// maxResultBytes bounds the BSON buffered for one result; it exceeds the largest document.
+const maxResultBytes = 32 << 20
+
+// readRaws drains cur into owned copies. It stops after limit documents (when limit > 0)
+// or before the copies would exceed budget bytes, and reports whether it left any behind.
+func readRaws(ctx context.Context, cur *mongo.Cursor, limit, budget int) ([]bson.Raw, bool, error) {
 	defer cur.Close(context.WithoutCancel(ctx))
 	var out []bson.Raw
 	for cur.Next(ctx) {
-		if limit > 0 && len(out) == limit {
+		budget -= len(cur.Current)
+		if limit > 0 && len(out) == limit || budget < 0 {
 			return out, true, nil
 		}
 		out = append(out, slices.Clone(cur.Current))
@@ -172,7 +201,7 @@ func (e *Explorer) Find(ctx context.Context, db, coll string, q Query) (*Page, e
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(q.MaxTimeMS)*time.Millisecond)
+	ctx, cancel := context.WithTimeout(ctx, maxTime(q.MaxTimeMS))
 	defer cancel()
 	c := e.Client.Database(db).Collection(coll)
 
@@ -181,7 +210,7 @@ func (e *Explorer) Find(ctx context.Context, db, coll string, q Query) (*Page, e
 	if err != nil {
 		return nil, asInputErr(err)
 	}
-	raws, _, err := readRaws(ctx, cur, 0)
+	raws, truncated, err := readRaws(ctx, cur, 0, maxResultBytes)
 	if err != nil {
 		return nil, asInputErr(err)
 	}
@@ -203,6 +232,11 @@ func (e *Explorer) Find(ctx context.Context, db, coll string, q Query) (*Page, e
 		PrevSkip: max(0, q.Skip-q.Limit),
 		NextSkip: q.Skip + q.Limit,
 		To:       q.Skip + n,
+
+		Truncated: truncated,
+	}
+	if truncated {
+		p.NextSkip = p.To // don't skip over the documents that did not fit
 	}
 	p.HasNext = p.To < p.Total
 	if n > 0 {
@@ -216,6 +250,8 @@ func (e *Explorer) Count(ctx context.Context, db, coll, filter string) (int64, e
 	if err != nil {
 		return 0, fieldInputErr("Filter", err)
 	}
+	ctx, cancel := context.WithTimeout(ctx, defaultMaxTime)
+	defer cancel()
 	n, err := e.Client.Database(db).Collection(coll).CountDocuments(ctx, f)
 	return n, asInputErr(err)
 }
@@ -376,6 +412,7 @@ type ExplainSummary struct {
 
 type Explain struct {
 	Summary ExplainSummary
+	Plan    *PlanStage // nil when the output has no recognizable plan
 	JSON    string
 }
 
@@ -399,7 +436,7 @@ func (e *Explorer) ExplainFind(ctx context.Context, db, coll string, q Query) (*
 	if len(pq.collDoc) > 0 {
 		find = append(find, bson.E{Key: "collation", Value: pq.collDoc})
 	}
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(q.MaxTimeMS)*time.Millisecond)
+	ctx, cancel := context.WithTimeout(ctx, maxTime(q.MaxTimeMS))
 	defer cancel()
 	return e.runExplain(ctx, db, find, "executionStats")
 }
@@ -412,7 +449,7 @@ func (e *Explorer) runExplain(ctx context.Context, db string, cmd bson.D, verbos
 	if err != nil {
 		return nil, asInputErr(err)
 	}
-	return &Explain{Summary: explainSummary(raw), JSON: ToJSON(raw, true)}, nil
+	return &Explain{Summary: explainSummary(raw), Plan: explainPlan(raw), JSON: ToJSON(raw, true)}, nil
 }
 
 // explainRoot finds the sub-document holding queryPlanner/executionStats across the output
@@ -521,14 +558,29 @@ type FieldStat struct {
 	Percent float64
 	Types   []TypeStat
 	Samples []string
+
+	parent int // bytes of Path before the field's own name, including the joining dot
 }
 
 type Schema struct {
-	Sampled int64
-	Fields  []FieldStat
+	Sampled   int64
+	Fields    []FieldStat
+	Truncated bool // some field paths were left out
 }
 
-const schemaMaxDepth = 4
+const (
+	schemaMaxDepth     = 4
+	schemaMaxParent    = 1024 // bytes; longer paths are not descended into
+	schemaMaxFields    = 5000
+	schemaMaxPathBytes = 4 << 20 // nested paths repeat their parents' names
+)
+
+// schemaAcc collects the field statistics of the sampled documents.
+type schemaAcc struct {
+	fields    map[string]*FieldStat
+	pathBytes int
+	truncated bool
+}
 
 func (e *Explorer) AnalyzeSchema(ctx context.Context, db, coll, filter string, sampleSize int) (*Schema, error) {
 	if sampleSize <= 0 {
@@ -550,7 +602,7 @@ func (e *Explorer) AnalyzeSchema(ctx context.Context, db, coll, filter string, s
 	}
 	defer cur.Close(context.WithoutCancel(ctx))
 
-	acc := map[string]*FieldStat{}
+	acc := &schemaAcc{fields: map[string]*FieldStat{}}
 	var sampled int64
 	for cur.Next(ctx) {
 		sampled++
@@ -560,8 +612,8 @@ func (e *Explorer) AnalyzeSchema(ctx context.Context, db, coll, filter string, s
 		return nil, asInputErr(err)
 	}
 
-	s := &Schema{Sampled: sampled, Fields: make([]FieldStat, 0, len(acc))}
-	for _, fs := range acc {
+	s := &Schema{Sampled: sampled, Fields: make([]FieldStat, 0, len(acc.fields)), Truncated: acc.truncated}
+	for _, fs := range acc.fields {
 		fs.Percent = pct(fs.Count, sampled)
 		for i := range fs.Types {
 			fs.Types[i].Percent = pct(fs.Types[i].Count, fs.Count)
@@ -583,7 +635,7 @@ func pct(n, of int64) float64 {
 	return float64(n) * 100 / float64(of)
 }
 
-func schemaWalk(acc map[string]*FieldStat, doc bson.Raw, prefix string, depth int) {
+func schemaWalk(acc *schemaAcc, doc bson.Raw, prefix string, depth int) {
 	elems, err := doc.Elements()
 	if err != nil {
 		return
@@ -591,10 +643,15 @@ func schemaWalk(acc map[string]*FieldStat, doc bson.Raw, prefix string, depth in
 	for _, el := range elems {
 		path := prefix + el.Key()
 		v := el.Value()
-		fs := acc[path]
+		fs := acc.fields[path]
 		if fs == nil {
-			fs = &FieldStat{Path: path, Depth: depth}
-			acc[path] = fs
+			if len(acc.fields) >= schemaMaxFields || acc.pathBytes+len(path) > schemaMaxPathBytes {
+				acc.truncated = true
+				continue
+			}
+			acc.pathBytes += len(path)
+			fs = &FieldStat{Path: path, Depth: depth, parent: len(prefix)}
+			acc.fields[path] = fs
 		}
 		fs.Count++
 		t := schemaTypeName(v.Type)
@@ -605,7 +662,12 @@ func schemaWalk(acc map[string]*FieldStat, doc bson.Raw, prefix string, depth in
 		}
 		switch v.Type {
 		case bson.TypeEmbeddedDocument:
-			if depth+1 < schemaMaxDepth {
+			if depth+1 >= schemaMaxDepth {
+				break
+			}
+			if len(path) > schemaMaxParent {
+				acc.truncated = true
+			} else {
 				schemaWalk(acc, v.Document(), path+".", depth+1)
 			}
 		case bson.TypeArray:

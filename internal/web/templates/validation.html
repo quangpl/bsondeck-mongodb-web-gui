@@ -19,13 +19,28 @@
         <p class="card-sub">A query filter or <span class="code">$jsonSchema</span> that documents must match. <span class="code">{}</span> means no rules.</p>
       </div>
       {{if $d.CanEdit}}
-      <div class="flex gap-1">
-        <button type="button" class="btn btn-secondary btn-sm" data-insert-text="{{$d.Template}}" data-insert-target="#validator">{{template "icon" "code"}}JSON Schema template</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-format-json="#validator">{{template "icon" "braces"}}Format</button>
+      <div class="flex flex-wrap gap-1">
+        {{if $d.CanGenerate}}
+        <a class="btn btn-secondary btn-sm h-11 sm:h-8" href="{{collURL $.CurrentConn $.CurrentDB $.CurrentColl}}/validation?generate=1">{{template "icon" "zap"}}Generate from data</a>
+        {{end}}
+        <button type="button" class="btn btn-secondary btn-sm h-11 sm:h-8" data-insert-text="{{$d.Template}}" data-insert-target="#validator">{{template "icon" "code"}}JSON Schema template</button>
+        <button type="button" class="btn btn-ghost btn-sm h-11 sm:h-8" data-format-json="#validator">{{template "icon" "braces"}}Format</button>
       </div>
       {{end}}
     </div>
     <div class="card-body grid gap-4">
+      {{if $d.Generated}}
+      <div class="alert alert-warning" role="status">
+        {{template "icon" "info"}}
+        <p>Generated from {{num $d.Generated}} sampled documents and <strong>not saved yet</strong>. Review the rules, then press Save rules. <a class="link" href="{{collURL $.CurrentConn $.CurrentDB $.CurrentColl}}/validation">Discard</a></p>
+      </div>
+      {{end}}
+      {{with $d.Notice}}
+      <div class="alert alert-info" role="status">
+        {{template "icon" "info"}}
+        <p>{{.}}</p>
+      </div>
+      {{end}}
       {{if not $d.CanEdit}}
       <div class="alert alert-info">
         {{template "icon" "lock"}}

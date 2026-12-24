@@ -20,7 +20,6 @@
         <h2 class="card-title">All users</h2>
         <p class="card-sub">
           {{len $d.Users}} {{if eq (len $d.Users) 1}}account{{else}}accounts{{end}}
-          · {{$d.Admins}} {{if eq $d.Admins 1}}admin{{else}}admins{{end}}
           {{if $d.Disabled}}· {{$d.Disabled}} disabled{{end}}
         </p>
       </div>
@@ -76,8 +75,12 @@
             </td>
             <td class="whitespace-nowrap text-muted">{{ago .User.LastLoginAt}}</td>
             <td class="whitespace-nowrap text-muted">{{date .User.CreatedAt}}</td>
-            <td class="text-right">
-              <a href="/admin/users/{{.User.ID}}" class="btn btn-secondary btn-sm active:scale-[0.98]">
+            <td class="text-right whitespace-nowrap">
+              <a href="/admin/users/{{.User.ID}}/activity" class="btn btn-ghost btn-sm active:scale-[0.98] max-sm:h-11">
+                {{template "icon" "clock"}}
+                Activity
+              </a>
+              <a href="/admin/users/{{.User.ID}}" class="btn btn-secondary btn-sm active:scale-[0.98] max-sm:h-11">
                 {{template "icon" "edit"}}
                 Edit
               </a>

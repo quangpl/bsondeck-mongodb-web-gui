@@ -1,0 +1,133 @@
+package web
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/quangpl/mongoview/internal/auth"
+)
+
+func TestConnHostsHidesCredentials(t *testing.T) {
+	for uri, want := range map[string]string{
+		"mongodb://user:pa?ss@host:27017/db?x=1": "",
+		"mongodb://user:pa/ss@host":              "",
+		"mongodb://user:p@ss/word@host":          "",
+		"mongodb://user:p%40ss@host/db":          "host",
+		"mongodb://user:p@ss@h1,h2/?tls=true":    "h1,h2",
+		"mongodb+srv://cluster.example.net?w=1":  "cluster.example.net",
+		"http://user:pw@host":                    "",
+	} {
+		if got := connHosts(uri); got != want {
+			t.Errorf("connHosts(%q) = %q, want %q", uri, got, want)
+		}
+	}
+}
+
+func TestRenameGains(t *testing.T) {
+	u := &auth.User{Role: auth.RoleUser, Grants: []auth.Grant{
+		{Conn: "c", DB: "d", Role: auth.DBRoleDBAdmin},
+		{Conn: "c", DB: "d", Collection: "scratch", Role: auth.DBRoleRead},
+		{Conn: "c", DB: "d", Collection: "other", Role: auth.DBRoleRead},
+	}}
+	if act, gains := renameGains(u, "c", "d", "secret", "scratch"); !gains || act != auth.ActFind {
+		t.Errorf("renaming onto a readable name: got %q, %v", act, gains)
+	}
+	for _, to := range []string{"archive", "other"} {
+		if act, gains := renameGains(u, "c", "d", "scratch", to); gains {
+			t.Errorf("renaming scratch to %s gains %q", to, act)
+		}
+	}
+}
+
+func TestPostBodyLimit(t *testing.T) {
+	store, err := auth.Open(filepath.Join(t.TempDir(), "mongoview.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	s, err := New(Config{}, store, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := &auth.User{ID: "r", Role: auth.RoleUser, Grants: []auth.Grant{{Conn: "c", DB: "d", Role: auth.DBRoleRead}}}
+	writer := &auth.User{ID: "w", Role: auth.RoleUser, Grants: []auth.Grant{{Conn: "c", DB: "d", Role: auth.DBRoleReadWrite}}}
+	large := url.Values{"doc": {strings.Repeat("a", maxFormBytes)}}.Encode()
+
+	const docs = "POST /conn/{conn}/db/{db}/c/{coll}/docs"
+	for _, tc := range []struct {
+		name, pattern string
+		user          *auth.User
+		want          int
+	}{
+		{"document insert", docs, writer, http.StatusOK},
+		{"insert without the privilege", docs, reader, http.StatusRequestEntityTooLarge},
+		{"ordinary form", "POST /conn/{conn}/db/{db}/c/{coll}/saved", writer, http.StatusRequestEntityTooLarge},
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(large))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Pattern = tc.pattern
+		r.SetPathValue("conn", "c")
+		r.SetPathValue("db", "d")
+		r.SetPathValue("coll", "x")
+		w := httptest.NewRecorder()
+		h := s.audit(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") }))
+		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey{}, tc.user)))
+		if w.Code != tc.want {
+			t.Errorf("%s: status %d, want %d", tc.name, w.Code, tc.want)
+		}
+	}
+}
+
+func TestClientIP(t *testing.T) {
+	for _, tc := range []struct {
+		trusted   bool
+		forwarded []string
+		want      string
+	}{
+		{false, []string{"203.0.113.7"}, "10.0.0.1"},
+		{true, nil, "10.0.0.1"},
+		{true, []string{"1.2.3.4, 203.0.113.7"}, "203.0.113.7"},
+		{true, []string{"1.2.3.4", "5.6.7.8, 2001:db8::1"}, "2001:db8::1"},
+		{true, []string{"203.0.113.7:5555"}, "203.0.113.7"},
+		{true, []string{"1.2.3.4, unknown"}, "10.0.0.1"},
+	} {
+		s := &Server{cfg: Config{TrustedProxy: tc.trusted}}
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.RemoteAddr = "10.0.0.1:40000"
+		for _, v := range tc.forwarded {
+			r.Header.Add("X-Forwarded-For", v)
+		}
+		if got := s.clientIP(r); got != tc.want {
+			t.Errorf("trusted=%v %q: clientIP = %q, want %q", tc.trusted, tc.forwarded, got, tc.want)
+		}
+	}
+}
+
+func TestSameOrigin(t *testing.T) {
+	for _, tc := range []struct {
+		site, referer string
+		want          bool
+	}{
+		{"same-origin", "", true},
+		{"none", "", true},
+		{"cross-site", "http://db.lan:8080/", false},
+		{"same-site", "", false},
+		{"", "http://db.lan:8080/conn/x", true},
+		{"", "", false},
+		{"", "http://evil.example/", false},
+		{"", "http://db.lan/", false},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "http://db.lan:8080/", nil)
+		r.Header.Set("Sec-Fetch-Site", tc.site)
+		r.Header.Set("Referer", tc.referer)
+		if got := sameOrigin(r); got != tc.want {
+			t.Errorf("site %q referer %q: sameOrigin = %v, want %v", tc.site, tc.referer, got, tc.want)
+		}
+	}
+}

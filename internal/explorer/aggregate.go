@@ -3,6 +3,8 @@ package explorer
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -20,6 +22,25 @@ func (p PipelinePolicy) canWrite(c string) bool { return p.Write != nil && p.Wri
 // including those nested in $lookup, $facet and $unionWith sub-pipelines, and any
 // cross-database access.
 func CheckPipeline(p bson.A, pol PipelinePolicy) error {
+	// BSON keys end at the first NUL, so the server would read a different key than the
+	// one checked here.
+	if hasNULKey(p) {
+		return &InputError{Msg: "Pipeline keys cannot contain null characters."}
+	}
+	return checkStages(p, pol)
+}
+
+func hasNULKey(v any) bool {
+	if d, ok := aggDoc(v); ok {
+		return slices.ContainsFunc(d, func(el bson.E) bool {
+			return strings.IndexByte(el.Key, 0) >= 0 || hasNULKey(el.Value)
+		})
+	}
+	a, ok := aggArray(v)
+	return ok && slices.ContainsFunc(a, hasNULKey)
+}
+
+func checkStages(p bson.A, pol PipelinePolicy) error {
 	for i, st := range p {
 		stage, ok := aggDoc(st)
 		if !ok {
@@ -64,7 +85,7 @@ func checkStage(name string, v any, pol PipelinePolicy) error {
 				if !ok {
 					return &InputError{Msg: name + ".pipeline must be an array."}
 				}
-				if err := CheckPipeline(sub, pol); err != nil {
+				if err := checkStages(sub, pol); err != nil {
 					return err
 				}
 			}
@@ -79,7 +100,7 @@ func checkStage(name string, v any, pol PipelinePolicy) error {
 			if !ok {
 				return &InputError{Msg: fmt.Sprintf("$facet.%s must be an array.", el.Key)}
 			}
-			if err := CheckPipeline(sub, pol); err != nil {
+			if err := checkStages(sub, pol); err != nil {
 				return err
 			}
 		}
@@ -153,11 +174,18 @@ func aggArray(v any) (bson.A, bool) {
 	return nil, false
 }
 
+// writesData reports whether stage is one that writes its input to a collection.
+func writesData(stage any) bool {
+	d, _ := aggDoc(stage)
+	return slices.ContainsFunc(d, func(el bson.E) bool { return el.Key == "$out" || el.Key == "$merge" })
+}
+
 type AggResult struct {
 	Docs      []Doc
 	Columns   []string
 	Took      time.Duration
-	Truncated bool
+	Truncated bool // more documents exist than are shown
+	TooLarge  bool // Truncated because of maxResultBytes rather than the limit
 }
 
 func parsePipeline(pipeline string, pol PipelinePolicy) (bson.A, error) {
@@ -180,17 +208,20 @@ func (e *Explorer) Aggregate(ctx context.Context, db, coll, pipeline string, pol
 	if err != nil {
 		return nil, err
 	}
+	ctx, cancel := context.WithTimeout(ctx, defaultMaxTime)
+	defer cancel()
 	start := time.Now()
 	opts := options.Aggregate().SetAllowDiskUse(true).SetBatchSize(int32(limit + 1))
 	cur, err := e.Client.Database(db).Collection(coll).Aggregate(ctx, p, opts)
 	if err != nil {
 		return nil, asInputErr(err)
 	}
-	raws, truncated, err := readRaws(ctx, cur, limit)
+	raws, truncated, err := readRaws(ctx, cur, limit, maxResultBytes)
 	if err != nil {
 		return nil, asInputErr(err)
 	}
-	return &AggResult{Docs: docsFrom(raws), Columns: Columns(raws, 12), Took: time.Since(start), Truncated: truncated}, nil
+	return &AggResult{Docs: docsFrom(raws), Columns: Columns(raws, 12), Took: time.Since(start),
+		Truncated: truncated, TooLarge: truncated && len(raws) < limit}, nil
 }
 
 func (e *Explorer) ExplainAggregate(ctx context.Context, db, coll, pipeline string, pol PipelinePolicy) (*Explain, error) {
@@ -200,10 +231,8 @@ func (e *Explorer) ExplainAggregate(ctx context.Context, db, coll, pipeline stri
 	}
 	// executionStats would run the pipeline; never do that for stages that write.
 	verbosity := "executionStats"
-	for _, st := range p {
-		if d, ok := aggDoc(st); ok && len(d) > 0 && (d[0].Key == "$out" || d[0].Key == "$merge") {
-			verbosity = "queryPlanner"
-		}
+	if slices.ContainsFunc(p, writesData) {
+		verbosity = "queryPlanner"
 	}
 	cmd := bson.D{
 		{Key: "aggregate", Value: coll},
@@ -211,5 +240,7 @@ func (e *Explorer) ExplainAggregate(ctx context.Context, db, coll, pipeline stri
 		{Key: "cursor", Value: bson.D{}},
 		{Key: "allowDiskUse", Value: true},
 	}
+	ctx, cancel := context.WithTimeout(ctx, defaultMaxTime)
+	defer cancel()
 	return e.runExplain(ctx, db, cmd, verbosity)
 }

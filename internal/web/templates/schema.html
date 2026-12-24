@@ -40,6 +40,9 @@
   {{if not $d.Error}}
   <div id="schema-output" class="grid gap-4 md:gap-6">
     {{if $d.Rows}}
+    {{if $d.Truncated}}
+    <div class="alert alert-warning">{{template "icon" "info"}}<p>Too many field paths: some are left out here and in the JSON Schema.</p></div>
+    {{end}}
     <div class="stagger grid grid-cols-1 gap-4 sm:grid-cols-2 md:gap-6">
       {{template "stat" (dict "Label" "Documents sampled" "Value" (num $d.Sampled) "Sub" (or (and (ne $d.Info.Type "view") (printf "of %s in the collection" (num $d.Info.Count))) "from the view's output") "Icon" "layers")}}
       {{template "stat" (dict "Label" "Field paths" "Value" (num (len $d.Rows)) "Sub" "including nested paths" "Icon" "braces")}}
@@ -51,9 +54,12 @@
           <h2 id="schema-fields-title" class="card-title">Fields</h2>
           <p class="card-sub">Presence is the share of sampled documents that contain the field.</p>
         </div>
-        <div class="relative w-full sm:w-64">
-          <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-faint">{{template "icon" "search"}}</span>
-          <input type="search" class="input pl-9" placeholder="Find a field" aria-label="Find a field" data-filter-target="#schema-rows">
+        <div class="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+          <button type="button" class="btn btn-secondary h-11 sm:h-10" data-copy="{{$d.JSONSchema}}" title="Copy a $jsonSchema validator inferred from this sample">{{template "icon" "copy"}}Copy JSON Schema</button>
+          <div class="relative w-full sm:w-64">
+            <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-faint">{{template "icon" "search"}}</span>
+            <input type="search" class="input pl-9" placeholder="Find a field" aria-label="Find a field" data-filter-target="#schema-rows">
+          </div>
         </div>
       </div>
       <div class="overflow-x-auto">

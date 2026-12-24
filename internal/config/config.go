@@ -18,6 +18,8 @@ type Config struct {
 	SeedURI       string
 	SessionTTL    time.Duration
 	SecureCookies bool
+	// TrustedProxy takes the client address from the last X-Forwarded-For hop.
+	TrustedProxy bool
 }
 
 func Load() (Config, error) {
@@ -38,6 +40,9 @@ func Load() (Config, error) {
 	c.SessionTTL = ttl
 	if c.SecureCookies, err = strconv.ParseBool(env("MONGOVIEW_SECURE_COOKIES", "false")); err != nil {
 		return c, fmt.Errorf("MONGOVIEW_SECURE_COOKIES: expected true or false: %w", err)
+	}
+	if c.TrustedProxy, err = strconv.ParseBool(env("MONGOVIEW_TRUSTED_PROXY", "false")); err != nil {
+		return c, fmt.Errorf("MONGOVIEW_TRUSTED_PROXY: expected true or false: %w", err)
 	}
 	return c, nil
 }

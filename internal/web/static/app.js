@@ -94,9 +94,10 @@
     number: 'text-info',
     literal: 'text-warning',
     punct: 'text-faint',
+    codeString: 'text-success',
   };
 
-  function highlight(pre) {
+  function paint(pre, re, token) {
     const text = pre.textContent;
     if (text.length > 500000) return;
     const frag = document.createDocumentFragment();
@@ -107,18 +108,33 @@
       frag.append(el);
     };
     let last = 0;
-    for (const m of text.matchAll(RE_TOKEN)) {
+    for (const m of text.matchAll(re)) {
       if (m.index > last) frag.append(text.slice(last, m.index));
+      token(m, span);
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) frag.append(text.slice(last));
+    pre.replaceChildren(frag);
+  }
+
+  function highlight(pre) {
+    paint(pre, RE_TOKEN, (m, span) => {
       if (m[1] !== undefined) {
         span(m[2] ? 'key' : 'string', m[1]);
         if (m[2]) span('punct', m[2]);
       } else if (m[3] !== undefined) span('number', m[3]);
       else if (m[4] !== undefined) span('literal', m[4]);
       else span('punct', m[5]);
-      last = m.index + m[0].length;
-    }
-    if (last < text.length) frag.append(text.slice(last));
-    pre.replaceChildren(frag);
+    });
+  }
+
+  // ---- exported driver code: comments, strings, numbers and common keywords ----
+  const RE_CODE = /((?:\/\/|#)[^\n]*)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`]*`)|\b(\d+(?:\.\d+)?)\b|\b(async|await|class|const|def|for|func|function|if|import|from|new|package|public|return|static|try|using|var|void|true|false|null|nil|None|True|False)\b/g;
+
+  function highlightCode(pre) {
+    paint(pre, RE_CODE, (m, span) => {
+      span(m[1] !== undefined ? 'punct' : m[2] !== undefined ? 'codeString' : m[3] !== undefined ? 'number' : 'key', m[0]);
+    });
   }
 
   // ---- small helpers ----
@@ -168,6 +184,16 @@
     const ok = document.execCommand('copy');
     ta.remove();
     if (!ok) throw new Error('copy failed');
+  }
+
+  // A dialog form that saves "what is in the editor now" copies it over when the dialog opens.
+  function fillFrom(form) {
+    const source = $(form.dataset.fillFrom);
+    if (!source) return;
+    form.querySelectorAll('input[type=hidden], textarea').forEach((field) => {
+      const current = source.elements.namedItem(field.name);
+      if (current) field.value = current.value;
+    });
   }
 
   // ---- confirm dialog ----
@@ -424,6 +450,32 @@
     root.querySelectorAll('select[data-conn-select]').forEach(fillDatabases);
   }
 
+  // ---- grant rows: plain-language preview and full-access warning ----
+  function updateGrantRow(row) {
+    const conn = $('select[name=grant_conn]', row);
+    const role = $('select[name=grant_role]', row);
+    const preview = $('[data-grant-preview]', row);
+    const warning = $('[data-grant-warning]', row);
+    if (!conn || !role || !preview || !warning) return;
+    const value = (name) => {
+      const v = $('input[name=' + name + ']', row).value.trim();
+      return v === '*' ? '' : v;
+    };
+    const db = value('grant_db');
+    const coll = value('grant_coll');
+    let scope = 'all databases';
+    if (db) scope = coll ? db + '.' + coll : 'database ' + db;
+    else if (coll) scope = 'collection ' + coll + ' in all databases';
+    const where = conn.value === '*' ? 'all connections' : conn.selectedOptions[0]?.text;
+    preview.textContent = (role.selectedOptions[0]?.text || 'All roles') + ' on ' + scope + ' of ' + where;
+    warning.hidden = !(conn.value === '*' && role.value === '*' && !db && !coll);
+  }
+
+  function initGrantRows(root) {
+    if (root instanceof Element && root.matches('[data-grant-row]')) updateGrantRow(root);
+    root.querySelectorAll('[data-grant-row]').forEach(updateGrantRow);
+  }
+
   // ---- connection form: test button ----
   const ICON_OK = '<svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
   const ICON_ERR = '<svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>';
@@ -557,6 +609,7 @@
       const d = document.getElementById(el.dataset.dialogOpen);
       if (d && !d.open) {
         e.preventDefault();
+        d.querySelectorAll('form[data-fill-from]').forEach(fillFrom);
         d.showModal();
         d.querySelectorAll('textarea[data-json]').forEach(grow);
       }
@@ -569,6 +622,12 @@
     } else if ((el = t.closest('[data-copy]'))) {
       e.preventDefault();
       copyText(el.dataset.copy, el).then(() => showTip(el, 'Copied'), () => showTip(el, 'Copy failed'));
+    } else if ((el = t.closest('[data-copy-from]'))) {
+      e.preventDefault();
+      const src = $(el.dataset.copyFrom);
+      if (!src) return;
+      const text = src instanceof HTMLTextAreaElement ? src.value : src.textContent;
+      copyText(text, el).then(() => showTip(el, 'Copied'), () => showTip(el, 'Copy failed'));
     } else if ((el = t.closest('[data-format-json]'))) {
       const ta = $(el.dataset.formatJson);
       if (!ta) return;
@@ -588,6 +647,7 @@
       added.forEach((n) => {
         n.querySelectorAll('textarea[data-json]').forEach(grow);
         initConnSelects(n);
+        initGrantRows(n);
       });
       const focusable = added.map((n) => n.matches('input,select,textarea') ? n : n.querySelector('input,select,textarea')).find(Boolean);
       if (focusable) focusable.focus();
@@ -677,6 +737,8 @@
 
   document.addEventListener('input', (e) => {
     const t = e.target;
+    const grantRow = t instanceof Element && t.closest('[data-grant-row]');
+    if (grantRow) updateGrantRow(grantRow); // selects fire input too
     if (t instanceof HTMLTextAreaElement && t.matches('[data-json]')) {
       grow(t);
     } else if (t instanceof HTMLInputElement && t.dataset.filterTarget) {
@@ -711,7 +773,9 @@
     if (!$('[data-search]')) document.querySelectorAll('[data-search-focus]').forEach((b) => { b.hidden = true; });
     document.querySelectorAll('textarea[data-json]').forEach(grow);
     document.querySelectorAll('pre[data-json-highlight]').forEach(highlight);
+    document.querySelectorAll('pre[data-code-highlight]').forEach(highlightCode);
     document.querySelectorAll('[data-toast]').forEach(initToast);
     initConnSelects(document);
+    initGrantRows(document);
   });
 })();

@@ -1,7 +1,27 @@
+{{define "actions"}}
+{{with .Data}}{{if not .IsNew}}<a href="/admin/users/{{.ID}}/activity" class="btn btn-secondary max-sm:h-11">{{template "icon" "clock"}}Activity</a>{{end}}{{end}}
+{{end}}
+
 {{define "content"}}
 {{$f := .Data}}
+{{if $f.Admin}}
+<section class="card max-w-2xl">
+  <div class="card-header flex-wrap gap-2">
+    <div>
+      <h2 class="card-title">{{$f.Username}}</h2>
+      <p class="card-sub">Created {{date $f.User.CreatedAt}} · Last login {{ago $f.User.LastLoginAt}}</p>
+    </div>
+    <span class="badge badge-accent">{{template "icon" "shield"}}Admin</span>
+  </div>
+  <div class="card-body grid gap-4">
+    <div class="alert alert-info">{{template "icon" "info"}}<p>Administrator - full access</p></div>
+    <p class="text-sm text-muted">This account can't be disabled, deleted or added to groups. Only its password can be changed.</p>
+    <a href="/account" class="btn btn-secondary justify-self-start">{{template "icon" "lock"}}Change password</a>
+  </div>
+</section>
+{{else}}
 <div class="grid grid-cols-12 gap-4 md:gap-6">
-  <form method="post" action="{{if $f.IsNew}}/admin/users{{else}}/admin/users/{{$f.ID}}{{end}}" class="group col-span-12 grid gap-4 md:gap-6 xl:col-span-8" data-loading>
+  <form method="post" action="{{if $f.IsNew}}/admin/users{{else}}/admin/users/{{$f.ID}}{{end}}" class="col-span-12 grid gap-4 md:gap-6 xl:col-span-8" data-loading>
     {{if $f.Error}}
     <div role="alert" class="alert alert-error">
       {{template "icon" "alert"}}
@@ -35,49 +55,17 @@
         </div>
         {{else}}
         <div class="sm:pt-7">
-          <label class="flex items-start gap-3 rounded-xl border border-border p-4 transition-colors has-[:checked]:border-danger/40 has-[:checked]:bg-danger-soft {{if $f.Self}}cursor-not-allowed opacity-60{{else}}cursor-pointer hover:bg-hover{{end}}">
-            <input type="checkbox" name="disabled" value="true" class="checkbox mt-0.5" {{if $f.Disabled}}checked{{end}} {{if $f.Self}}disabled{{end}}>
+          <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-4 transition-colors hover:bg-hover has-[:checked]:border-danger/40 has-[:checked]:bg-danger-soft">
+            <input type="checkbox" name="disabled" value="true" class="checkbox mt-0.5" {{if $f.Disabled}}checked{{end}}>
             <span>
               <span class="block text-sm font-medium">Disable account</span>
-              <span class="hint block">{{if $f.Self}}You can't disable your own account.{{else}}Disabled users can't sign in and are signed out immediately.{{end}}</span>
+              <span class="hint block">Disabled users can't sign in and are signed out immediately.</span>
             </span>
           </label>
         </div>
         {{end}}
       </div>
     </section>
-
-    <fieldset class="card">
-      <legend class="sr-only">Role</legend>
-      <div class="card-header flex-wrap gap-2">
-        <div>
-          <h2 class="card-title">Role</h2>
-          <p class="card-sub">{{if $f.Self}}You can't remove your own admin role.{{else}}Decides whether groups apply to this user.{{end}}</p>
-        </div>
-      </div>
-      <div class="card-body grid gap-3 sm:grid-cols-2">
-        <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-4 transition-colors hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent-soft">
-          <input type="radio" id="role-admin" name="role" value="admin" class="radio mt-0.5" {{if eq $f.Role "admin"}}checked{{end}}>
-          <span>
-            <span class="flex items-center gap-2 text-sm font-medium">
-              <span class="text-accent">{{template "icon" "shield"}}</span>
-              Admin
-            </span>
-            <span class="hint block">Full access to every connection and database, plus users, groups and connections.</span>
-          </span>
-        </label>
-        <label class="flex items-start gap-3 rounded-xl border border-border p-4 transition-colors has-[:checked]:border-accent has-[:checked]:bg-accent-soft {{if $f.Self}}cursor-not-allowed opacity-60{{else}}cursor-pointer hover:bg-hover{{end}}">
-          <input type="radio" id="role-user" name="role" value="user" class="radio mt-0.5" {{if eq $f.Role "user"}}checked{{end}} {{if $f.Self}}disabled{{end}}>
-          <span>
-            <span class="flex items-center gap-2 text-sm font-medium">
-              <span class="text-muted">{{template "icon" "user"}}</span>
-              User
-            </span>
-            <span class="hint block">Sees only what the selected groups grant.</span>
-          </span>
-        </label>
-      </div>
-    </fieldset>
 
     <fieldset class="card">
       <legend class="sr-only">Groups</legend>
@@ -91,19 +79,14 @@
           Manage groups
         </a>
       </div>
-      <div class="hidden items-center gap-2 border-b border-border bg-accent-soft px-5 py-2.5 text-xs text-accent group-has-[#role-admin:checked]:flex sm:px-6">
-        {{template "icon" "info"}}
-        Ignored for admins: they already have full access. Selections are kept in case you change the role later.
-      </div>
       <div class="card-body">
         {{if $f.Options}}
-        <div class="stagger grid gap-3 sm:grid-cols-2 group-has-[#role-admin:checked]:opacity-60">
+        <div class="stagger grid gap-3 sm:grid-cols-2">
           {{range $f.Options}}
           <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-4 transition-colors hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent-soft">
             <input type="checkbox" name="groups" value="{{.ID}}" class="checkbox mt-0.5" {{if contains $f.Groups .ID}}checked{{end}}>
             <span class="min-w-0 flex-1">
               <span class="block truncate text-sm font-medium">{{.Name}}</span>
-              {{with .Description}}<span class="hint block">{{.}}</span>{{end}}
               <span class="mt-2 block space-y-0.5 text-xs text-muted">
                 {{range .Summary}}<span class="block truncate font-mono" title="{{.}}">{{.}}</span>{{else}}<span class="block text-faint">No permissions yet</span>{{end}}
                 {{if .More}}<span class="block text-faint">+{{.More}} more</span>{{end}}
@@ -146,9 +129,6 @@
           <p class="card-sub">The user is signed out of all sessions.</p>
         </div>
       </div>
-      {{if $f.Self}}
-      <p class="card-body text-sm text-muted">To change your own password, use <a href="/account" class="link">your account page</a>.</p>
-      {{else}}
       <form method="post" action="/admin/users/{{$f.ID}}/password" class="card-body grid gap-4" data-loading>
         <div class="field">
           <label class="label" for="new-password">New password</label>
@@ -160,10 +140,8 @@
           Reset password
         </button>
       </form>
-      {{end}}
     </section>
 
-    {{if not $f.Self}}
     <section class="card border-danger/40">
       <div class="card-header border-danger/30">
         <h2 class="card-title text-danger">Danger zone</h2>
@@ -182,7 +160,7 @@
       </div>
     </section>
     {{end}}
-    {{end}}
   </aside>
 </div>
+{{end}}
 {{end}}

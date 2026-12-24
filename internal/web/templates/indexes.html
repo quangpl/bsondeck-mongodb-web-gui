@@ -66,6 +66,9 @@
           <td class="text-right">
             {{if eq .Name "_id_"}}
             <span class="inline-flex items-center gap-1 text-xs text-faint" title="The _id index is required and cannot be hidden or dropped">{{template "icon" "lock"}}Required</span>
+            {{else if or (eq .Name ".") (eq .Name "..")}}
+            {{/* A dot segment in the form's URL would resolve to another route, such as drop collection. */}}
+            <span class="text-xs text-faint">Use the shell to change this index</span>
             {{else}}
             <div class="flex justify-end gap-1">
               {{if $canHide}}

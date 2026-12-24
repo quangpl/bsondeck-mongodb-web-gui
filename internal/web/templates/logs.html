@@ -1,0 +1,71 @@
+{{define "content"}}
+{{$d := .Data}}
+<div class="grid gap-4 md:gap-6">
+  <form method="get" action="/admin/logs" class="card card-body grid gap-4 sm:grid-cols-2 xl:grid-cols-4" data-loading>
+    <div class="field">
+      <label class="label" for="log-user">User</label>
+      <select class="select" id="log-user" name="user">
+        <option value="">All users</option>
+        {{range $d.Users}}<option value="{{.Value}}"{{if eq .Value $d.User}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+    </div>
+    <div class="field">
+      <label class="label" for="log-action">Action</label>
+      <select class="select" id="log-action" name="action">
+        <option value="">All actions</option>
+        {{range $d.Actions}}<option value="{{.Value}}"{{if eq .Value $d.Action}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+    </div>
+    <div class="field">
+      <label class="label" for="log-conn">Connection</label>
+      <select class="select" id="log-conn" name="conn">
+        <option value="">All connections</option>
+        {{range $d.Conns}}<option value="{{.Value}}"{{if eq .Value $d.Conn}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+    </div>
+    <div class="field">
+      <label class="label" for="log-q">Search</label>
+      <input class="input" type="search" id="log-q" name="q" value="{{$d.Query}}" placeholder="User, database, target, summary" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="field">
+      <label class="label" for="log-from">From (UTC)</label>
+      <input class="input" type="date" id="log-from" name="from" value="{{$d.From}}">
+    </div>
+    <div class="field">
+      <label class="label" for="log-to">To (UTC)</label>
+      <input class="input" type="date" id="log-to" name="to" value="{{$d.To}}">
+    </div>
+    <label class="flex h-11 cursor-pointer items-center gap-3 self-end text-sm font-medium">
+      <input type="checkbox" class="checkbox" name="failed" value="1"{{if $d.FailedOnly}} checked{{end}}>
+      Failed only
+    </label>
+    <div class="flex items-center justify-end gap-2 self-end">
+      {{if $d.Filtered}}<a href="/admin/logs" class="btn btn-ghost btn-lg">Clear</a>{{end}}
+      <button type="submit" class="btn btn-primary btn-lg max-sm:flex-1">{{template "icon" "filter"}}Apply</button>
+    </div>
+  </form>
+
+  {{with $d.DateError}}<div class="alert alert-warning" role="alert">{{template "icon" "alert"}}<p>{{.}}</p></div>{{end}}
+
+  <section class="card overflow-hidden">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">Entries</h2>
+        <p class="card-sub">{{if $d.Total}}{{num $d.First}}–{{num $d.Last}} of {{num $d.Total}}{{else}}Nothing to show{{end}}</p>
+      </div>
+    </div>
+    {{if $d.Rows}}
+    {{template "logsTable" $d.Rows}}
+    {{else}}
+    <div class="card-body">{{template "empty" (dict "Title" "No entries" "Text" (or (and $d.Filtered "Nothing matches these filters. Clear them to see everything.") "Activity appears here as people use MongoView.") "Icon" "clock")}}</div>
+    {{end}}
+    {{if gt $d.Pages 1}}
+    <nav class="flex items-center justify-between gap-3 border-t border-border px-5 py-4 sm:px-6" aria-label="Pagination">
+      {{if $d.PrevURL}}<a href="{{$d.PrevURL}}" class="btn btn-secondary max-sm:h-11">Newer</a>{{else}}<span class="btn btn-secondary max-sm:h-11 opacity-50" aria-disabled="true">Newer</span>{{end}}
+      <span class="text-sm text-muted tabular-nums">Page {{num $d.Page}} of {{num $d.Pages}}</span>
+      {{if $d.NextURL}}<a href="{{$d.NextURL}}" class="btn btn-secondary max-sm:h-11">Older</a>{{else}}<span class="btn btn-secondary max-sm:h-11 opacity-50" aria-disabled="true">Older</span>{{end}}
+    </nav>
+    {{end}}
+  </section>
+</div>
+{{end}}

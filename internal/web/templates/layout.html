@@ -76,7 +76,7 @@
           {{end}}
         </ul>
         {{else}}
-        <p class="px-3 text-xs leading-relaxed text-muted">{{if .User.IsAdmin}}This connection has no databases yet. Create one from the overview.{{else}}No databases on this connection are shared with you. Ask an administrator to add you to a group.{{end}}</p>
+        <p class="px-3 text-xs leading-relaxed text-muted">{{if .User.IsAdmin}}This connection has no databases yet. Create one from the overview.{{else}}No databases on this connection are shared with you. Ask the administrator to add you to a group.{{end}}</p>
         {{end}}
       </div>
       {{end}}
@@ -88,9 +88,11 @@
           {{template "layout.navLink" (dict "URL" "/admin/connections" "Label" "Connections" "Icon" "settings" "On" (hasPrefix .Path "/admin/connections"))}}
           {{template "layout.navLink" (dict "URL" "/admin/groups" "Label" "Groups" "Icon" "shield" "On" (hasPrefix .Path "/admin/groups"))}}
           {{template "layout.navLink" (dict "URL" "/admin/users" "Label" "Users" "Icon" "users" "On" (hasPrefix .Path "/admin/users"))}}
+          {{template "layout.navLink" (dict "URL" "/admin/logs" "Label" "Logs" "Icon" "clock" "On" (hasPrefix .Path "/admin/logs"))}}
           {{if $conn}}
           {{$p := print $connURL "/server"}}{{template "layout.navLink" (dict "URL" $p "Label" "Server status" "Icon" "server" "On" (hasPrefix .Path $p))}}
           {{$p = print $connURL "/ops"}}{{template "layout.navLink" (dict "URL" $p "Label" "Current ops" "Icon" "activity" "On" (hasPrefix .Path $p))}}
+          {{$p = print $connURL "/performance"}}{{template "layout.navLink" (dict "URL" $p "Label" "Performance" "Icon" "zap" "On" (hasPrefix .Path $p))}}
           {{$p = print $connURL "/shell"}}{{template "layout.navLink" (dict "URL" $p "Label" "Shell" "Icon" "terminal" "On" (hasPrefix .Path $p))}}
           {{end}}
         </ul>
@@ -109,9 +111,9 @@
       <button type="button" class="btn btn-secondary btn-icon max-lg:hidden" data-sidebar-collapse aria-label="Collapse sidebar" title="Collapse sidebar">{{template "icon" (dict "Name" "sidebar" "Class" "size-5")}}</button>
 
       <div class="relative min-w-0" data-dropdown data-switcher>
-        <button type="button" class="flex h-10 max-w-[13rem] min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-surface px-3 text-sm font-medium shadow-xs transition-colors hover:border-border-strong hover:bg-hover sm:max-w-xs md:max-w-sm xl:max-w-md" data-dropdown-trigger aria-haspopup="dialog" aria-expanded="false" title="Switch connection">
+        <button type="button" class="flex h-10 max-w-[min(13rem,100%)] min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-surface px-3 text-sm font-medium shadow-xs transition-colors hover:border-border-strong hover:bg-hover sm:max-w-xs md:max-w-sm xl:max-w-md" data-dropdown-trigger aria-haspopup="dialog" aria-expanded="false" title="Switch connection">
           <span class="text-faint">{{template "icon" "plug"}}</span>
-          {{with .Conn}}<span class="truncate">{{.Name}}</span><span class="hidden shrink-0 sm:inline-flex">{{template "connBadge" .}}</span>{{with .Host}}<span class="hidden min-w-0 truncate font-mono text-xs font-normal text-muted md:inline">{{.}}</span>{{end}}{{else}}<span class="truncate text-muted">Choose connection</span>{{end}}
+          {{with .Conn}}<span class="truncate">{{.Name}}</span>{{with .Host}}<span class="hidden min-w-0 truncate font-mono text-xs font-normal text-muted md:inline">{{.}}</span>{{end}}{{else}}<span class="truncate text-muted">Choose connection</span>{{end}}
           <kbd class="kbd shrink-0 max-lg:hidden" data-kbd-mod="J">⌘J</kbd>
           <span class="text-faint">{{template "icon" "chevron-down"}}</span>
         </button>
@@ -132,7 +134,6 @@
                 <span class="block truncate font-medium text-fg">{{.Name}}</span>
                 {{with .Host}}<span class="block truncate font-mono text-xs text-muted" title="{{.}}">{{.}}</span>{{end}}
               </span>
-              {{template "connBadge" .}}
               <span class="w-4 shrink-0 text-accent">{{if $cur}}{{template "icon" "check"}}{{end}}</span>
             </a>
             {{end}}

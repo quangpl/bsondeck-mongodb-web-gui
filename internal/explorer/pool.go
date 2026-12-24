@@ -2,6 +2,7 @@ package explorer
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -15,50 +16,69 @@ type Pool struct {
 	entries map[string]*poolEntry
 }
 
+// poolEntry is one connect attempt and, once it succeeds, its explorer.
 type poolEntry struct {
-	mu      sync.Mutex // serializes connects so concurrent first Gets dial once
-	uri     string
-	ex      *Explorer
-	dropped bool
+	uri  string
+	done chan struct{} // closed when ex and err are set; they never change afterwards
+	ex   *Explorer
+	err  error
 }
 
 func NewPool() *Pool { return &Pool{entries: map[string]*poolEntry{}} }
 
 // Get returns the explorer for connection id, connecting (or reconnecting when uri changed) as needed.
+// Concurrent callers share one connect attempt and stop waiting when ctx ends.
 // Failed connects are not cached, so the next request retries.
 func (p *Pool) Get(ctx context.Context, id, uri string) (*Explorer, error) {
-	for {
+	// Bounded: callers holding the old and the new URI of an edited connection would
+	// otherwise keep replacing each other's entry.
+	for range 3 {
 		p.mu.Lock()
 		e := p.entries[id]
-		if e == nil {
-			e = &poolEntry{}
+		if e == nil || e.uri != uri {
+			if e != nil {
+				go e.close()
+			}
+			e = &poolEntry{uri: uri, done: make(chan struct{})}
 			p.entries[id] = e
+			// Others may wait on this attempt, so it must outlive the caller's ctx.
+			go p.dial(context.WithoutCancel(ctx), id, e)
 		}
 		p.mu.Unlock()
 
-		e.mu.Lock()
-		if e.dropped { // raced with Drop/Close: start over with a fresh entry
-			e.mu.Unlock()
-			continue
+		select {
+		case <-e.done:
+		case <-ctx.Done():
+			return nil, ctx.Err()
 		}
-		if e.ex != nil && e.uri == uri {
-			ex := e.ex
-			e.mu.Unlock()
-			return ex, nil
+		if e.err != nil {
+			return nil, e.err
 		}
-		if e.ex != nil {
-			disconnect(e.ex.Client)
-			e.ex, e.uri = nil, ""
+		p.mu.Lock()
+		current := p.entries[id] == e
+		p.mu.Unlock()
+		if current { // otherwise it raced with Drop/Close: start over
+			return e.ex, nil
 		}
-		client, err := connect(ctx, uri, 5*time.Second)
-		if err != nil {
-			e.mu.Unlock()
-			return nil, err
-		}
-		e.ex, e.uri = New(client), uri
-		e.mu.Unlock()
-		return e.ex, nil
 	}
+	return nil, errors.New("the connection changed while connecting; try again")
+}
+
+func (p *Pool) dial(ctx context.Context, id string, e *poolEntry) {
+	defer close(e.done)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	client, err := connect(ctx, e.uri, 5*time.Second)
+	if err != nil {
+		e.err = err
+		p.mu.Lock()
+		if p.entries[id] == e {
+			delete(p.entries, id)
+		}
+		p.mu.Unlock()
+		return
+	}
+	e.ex = New(client)
 }
 
 // Drop disconnects and forgets connection id; call it when a connection is updated or deleted.
@@ -89,13 +109,11 @@ func (p *Pool) Close(ctx context.Context) {
 	}
 }
 
+// close disconnects an entry that has been removed from the pool.
 func (e *poolEntry) close() {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.dropped = true
+	<-e.done
 	if e.ex != nil {
 		disconnect(e.ex.Client)
-		e.ex = nil
 	}
 }
 

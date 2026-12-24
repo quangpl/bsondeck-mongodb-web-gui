@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,12 +20,11 @@ import (
 // ---- home ----
 
 type connCard struct {
-	Ref                  ConnRef
-	Description          string
-	Reachable            bool
-	Version, Host, Error string
-	DBCount              int
-	DBKnown              bool // false when listDatabases was refused or timed out
+	Ref            ConnRef
+	Reachable      bool
+	Version, Error string
+	DBCount        int
+	DBKnown        bool // false when listDatabases was refused or timed out
 }
 
 type connHomeData struct {
@@ -33,9 +33,9 @@ type connHomeData struct {
 	Reachable, Unreachable, Databases int
 }
 
-// probeConn is best effort: connect within 3s, then gather version/host/databases within 2s.
+// probeConn is best effort: connect within 3s, then gather version/databases within 2s.
 func (s *Server) probeConn(ctx context.Context, u *auth.User, c auth.Connection) connCard {
-	card := connCard{Ref: ConnRef{ID: c.ID, Name: c.Name, Env: c.Env}, Description: c.Description}
+	card := connCard{Ref: ConnRef{ID: c.ID, Name: c.Name, Host: connHosts(c.URI)}}
 	gctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	ex, err := s.pool.Get(gctx, c.ID, c.URI)
@@ -49,7 +49,9 @@ func (s *Server) probeConn(ctx context.Context, u *auth.User, c auth.Connection)
 	var se mongo.ServerError
 	switch {
 	case err == nil:
-		card.Version, card.Host = info.Version, info.Host
+		if u.IsAdmin() {
+			card.Version = info.Version
+		}
 	case !errors.As(err, &se):
 		// A cached client whose server went away still returns from pool.Get; only a server reply proves reachability.
 		card.Error = connErrText(err, c)
@@ -100,10 +102,9 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 
 // connListRow deliberately carries no raw URI so templates can't leak credentials.
 type connListRow struct {
-	ID, Name, Redacted, Description string
-	Env                             auth.Env
-	Groups                          int
-	CreatedAt                       time.Time
+	ID, Name, Redacted string
+	Groups             int
+	CreatedAt          time.Time
 }
 
 type connListData struct{ Rows []connListRow }
@@ -111,7 +112,7 @@ type connListData struct{ Rows []connListRow }
 // connAdmin is a defensive re-check of the middleware admin gate.
 func (s *Server) connAdmin(w http.ResponseWriter, r *http.Request) bool {
 	if u := s.user(r); u == nil || !u.IsAdmin() {
-		s.fail(w, r, http.StatusForbidden, "Only administrators can manage connections.")
+		s.fail(w, r, http.StatusForbidden, "Only the administrator can manage connections.")
 		return false
 	}
 	return true
@@ -140,8 +141,7 @@ func (s *Server) handleConnections(w http.ResponseWriter, r *http.Request) {
 	conns := s.store.ListConnections()
 	d := connListData{Rows: make([]connListRow, len(conns))}
 	for i, c := range conns {
-		d.Rows[i] = connListRow{ID: c.ID, Name: c.Name, Redacted: c.RedactedURI(), Description: c.Description,
-			Env: c.Env, Groups: counts[c.ID], CreatedAt: c.CreatedAt}
+		d.Rows[i] = connListRow{ID: c.ID, Name: c.Name, Redacted: c.RedactedURI(), Groups: counts[c.ID], CreatedAt: c.CreatedAt}
 	}
 	s.render(w, r, http.StatusOK, "connections", View{
 		Title:    "Connections",
@@ -153,32 +153,18 @@ func (s *Server) handleConnections(w http.ResponseWriter, r *http.Request) {
 
 // ---- form ----
 
-type connEnvOption struct {
-	Value auth.Env
-	Hint  string
-}
-
-var connEnvHints = map[auth.Env]string{
-	auth.EnvProduction:  "Live data. Marked red everywhere so destructive actions stand out.",
-	auth.EnvStaging:     "Pre-release copy of production. Writes still deserve care.",
-	auth.EnvDevelopment: "Shared development data that can be reset.",
-	auth.EnvLocal:       "A database on a laptop or a throwaway container.",
-}
-
 type connFormData struct {
-	IsNew                 bool
-	ID, Name, Description string
-	Env                   auth.Env
-	Redacted              string
-	Error                 string
-	Envs                  []connEnvOption
-	Groups                int
-	CreatedAt, UpdatedAt  time.Time
+	IsNew                bool
+	ID, Name             string
+	Redacted             string
+	Error                string
+	Groups               int
+	CreatedAt, UpdatedAt time.Time
 }
 
 func (s *Server) renderConnForm(w http.ResponseWriter, r *http.Request, status int, f *connFormData) {
-	for _, e := range auth.Envs() {
-		f.Envs = append(f.Envs, connEnvOption{Value: e, Hint: connEnvHints[e]})
+	if f.Error != "" {
+		auditFrom(r).Error = f.Error
 	}
 	title, last := "New connection", "New"
 	if !f.IsNew {
@@ -195,12 +181,23 @@ func (s *Server) renderConnForm(w http.ResponseWriter, r *http.Request, status i
 	})
 }
 
+// connAudit is the audit view of a connection; the password in the URI is masked.
+func connAudit(c *auth.Connection) string {
+	return auditJSON(struct {
+		Name string `json:"name"`
+		URI  string `json:"uri"`
+	}{c.Name, c.RedactedURI()})
+}
+
+// auditConn points the audit entry of an admin page at the connection it changes.
+func auditConn(r *http.Request, c *auth.Connection) *auditRecord {
+	rec := auditFrom(r)
+	rec.connID, rec.connName, rec.Target = c.ID, c.Name, c.Name
+	return rec
+}
+
 func connReadForm(r *http.Request) *connFormData {
-	return &connFormData{
-		Name:        strings.TrimSpace(r.PostFormValue("name")),
-		Env:         auth.Env(r.PostFormValue("env")),
-		Description: strings.TrimSpace(r.PostFormValue("description")),
-	}
+	return &connFormData{Name: strings.TrimSpace(r.PostFormValue("name"))}
 }
 
 func connIsUserError(err error) bool {
@@ -236,7 +233,7 @@ func (s *Server) handleNewConnection(w http.ResponseWriter, r *http.Request) {
 	if !s.connAdmin(w, r) {
 		return
 	}
-	s.renderConnForm(w, r, http.StatusOK, &connFormData{IsNew: true, Env: auth.EnvDevelopment})
+	s.renderConnForm(w, r, http.StatusOK, &connFormData{IsNew: true})
 }
 
 func (s *Server) handleCreateConnection(w http.ResponseWriter, r *http.Request) {
@@ -249,8 +246,12 @@ func (s *Server) handleCreateConnection(w http.ResponseWriter, r *http.Request) 
 	}
 	f := connReadForm(r)
 	f.IsNew = true
-	_, err := s.store.CreateConnection(f.Name, strings.TrimSpace(r.PostFormValue("uri")), f.Env, f.Description)
+	rec := auditFrom(r)
+	rec.Target, rec.Summary = f.Name, "Add connection "+f.Name
+	c, err := s.store.CreateConnection(f.Name, strings.TrimSpace(r.PostFormValue("uri")))
 	if err == nil {
+		rec = auditConn(r, c)
+		rec.After, rec.Summary = connAudit(c), "Added connection "+c.Name+" ("+connHosts(c.URI)+")"
 		s.flashRedirect(w, r, "/admin/connections", "success", fmt.Sprintf("Connection %s added. Grant it to a group so users can open it.", f.Name))
 		return
 	}
@@ -271,7 +272,7 @@ func (s *Server) handleEditConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.renderConnForm(w, r, http.StatusOK, &connFormData{
-		ID: c.ID, Name: c.Name, Description: c.Description, Env: c.Env,
+		ID: c.ID, Name: c.Name,
 		Redacted: c.RedactedURI(), CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 	})
 }
@@ -290,9 +291,26 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 	}
 	f := connReadForm(r)
 	f.ID, f.Redacted, f.CreatedAt, f.UpdatedAt = c.ID, c.RedactedURI(), c.CreatedAt, c.UpdatedAt
-	err := s.store.UpdateConnection(c.ID, f.Name, strings.TrimSpace(r.PostFormValue("uri")), f.Env, f.Description)
+	rec := auditConn(r, c)
+	rec.Summary = "Update connection " + c.Name
+	err := s.store.UpdateConnection(c.ID, f.Name, strings.TrimSpace(r.PostFormValue("uri")))
 	if err == nil {
 		s.pool.Drop(c.ID)
+		updated, err := s.store.GetConnection(c.ID)
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		var changes []string
+		if updated.Name != c.Name {
+			changes = append(changes, "renamed from "+c.Name)
+		}
+		if updated.URI != c.URI { // compared in memory only; the entry gets masked copies
+			changes = append(changes, "changed the connection string")
+		}
+		rec = auditConn(r, updated)
+		rec.Before, rec.After = connAudit(c), connAudit(updated)
+		rec.Summary = "Updated connection " + updated.Name + ": " + cmp.Or(strings.Join(changes, "; "), "no changes")
 		s.flashRedirect(w, r, "/admin/connections", "success", fmt.Sprintf("Saved changes to %s.", f.Name))
 		return
 	}
@@ -312,10 +330,13 @@ func (s *Server) handleDeleteConnection(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
+	rec := auditConn(r, c)
+	rec.Summary = "Delete connection " + c.Name
 	if err := s.store.DeleteConnection(c.ID); err != nil {
 		s.serverError(w, r, err)
 		return
 	}
+	rec.Before, rec.Summary = connAudit(c), "Deleted connection "+c.Name
 	s.pool.Drop(c.ID)
 	s.flashRedirect(w, r, "/admin/connections", "success", fmt.Sprintf("Connection %s deleted. Its permissions were removed from every group.", c.Name))
 }
@@ -340,22 +361,35 @@ func (s *Server) handleTestConnection(w http.ResponseWriter, r *http.Request) {
 	if !s.connAdmin(w, r) {
 		return
 	}
+	rec := auditFrom(r)
+	fail := func(msg string) { // failures are reported in the JSON body with status 200
+		rec.Failed, rec.Error = true, msg
+		writeConnJSON(w, connTestResult{Error: msg})
+	}
 	c := auth.Connection{URI: strings.TrimSpace(r.PostFormValue("uri"))}
-	if id := r.PostFormValue("id"); c.URI == "" && id != "" {
+	if id := r.PostFormValue("id"); id != "" {
 		stored, err := s.store.GetConnection(id)
-		if err != nil {
-			writeConnJSON(w, connTestResult{Error: "This connection no longer exists. Reload the page."})
+		switch {
+		case err == nil:
+			rec = auditConn(r, stored)
+			if c.URI == "" {
+				c = *stored
+			}
+		case c.URI == "":
+			fail("This connection no longer exists. Reload the page.")
 			return
 		}
-		c = *stored
 	}
 	if c.URI == "" {
-		writeConnJSON(w, connTestResult{Error: "Enter a connection string to test."})
+		fail("Enter a connection string to test.")
 		return
 	}
+	hosts := cmp.Or(connHosts(c.URI), "an invalid connection string")
+	rec.Target = cmp.Or(rec.Target, hosts)
+	rec.Summary = "Tested the connection to " + hosts
 	info, err := explorer.Probe(r.Context(), c.URI)
 	if err != nil {
-		writeConnJSON(w, connTestResult{Error: connErrText(err, c)})
+		fail(connErrText(err, c))
 		return
 	}
 	writeConnJSON(w, connTestResult{OK: true, Version: info.Version, Host: info.Host})

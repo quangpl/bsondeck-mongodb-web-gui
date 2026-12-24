@@ -38,8 +38,11 @@
     <div class="flex flex-wrap items-center gap-2 border-t border-border px-5 py-4 sm:px-6">
       <button type="submit" name="action" value="run" class="btn btn-primary">{{template "icon" "play"}}Run</button>
       <button type="submit" name="action" value="explain" class="btn btn-secondary">{{template "icon" "zap"}}Explain</button>
+      <button type="submit" name="action" value="preview" class="btn btn-secondary h-11 sm:h-10">{{template "icon" "eye"}}Preview stages</button>
+      <button type="button" class="btn btn-ghost h-11 sm:h-10" data-dialog-open="dlg-save-query">{{template "icon" "plus"}}Save pipeline</button>
+      <button type="submit" name="kind" value="aggregate" formaction="{{collURL $.CurrentConn $.CurrentDB $.CurrentColl}}/code" class="btn btn-ghost h-11 sm:h-10">{{template "icon" "code"}}Export to language</button>
       {{if $d.CanSaveView}}
-      <button type="button" class="btn btn-ghost" data-dialog-open="dlg-save-view">{{template "icon" "view"}}Save as view</button>
+      <button type="button" class="btn btn-ghost h-11 sm:h-10" data-dialog-open="dlg-save-view">{{template "icon" "view"}}Save as view</button>
       {{end}}
       <div class="flex items-center gap-2 sm:ml-auto">
         <label for="agg-limit" class="text-xs whitespace-nowrap text-muted">Return up to</label>
@@ -50,7 +53,56 @@
     </div>
   </form>
 
+  {{template "savedPanel" $d.Saved}}
+
   <div id="agg-output" class="grid gap-4 md:gap-6">
+    {{if $d.Previewed}}
+    <section class="grid gap-4" aria-labelledby="agg-preview-title">
+      <div>
+        <h2 id="agg-preview-title" class="card-title">Stage preview</h2>
+        <p class="card-sub">Each stage shows up to 10 documents after it runs. <span class="code">$out</span> and <span class="code">$merge</span> are never run.</p>
+      </div>
+      {{range $d.Stages}}
+      <article class="card overflow-hidden">
+        <div class="card-header flex-wrap gap-3">
+          <div class="flex min-w-0 flex-wrap items-center gap-2">
+            <span class="badge badge-gray tabular-nums">Stage {{.Index}}</span>
+            <h3 class="code font-semibold break-all">{{or .Name "(empty)"}}</h3>
+          </div>
+          {{if .Skipped}}<span class="badge badge-amber">skipped</span>
+          {{else if .Error}}<span class="badge badge-red">failed</span>
+          {{else}}<span class="text-xs text-muted tabular-nums">{{len .Docs}} {{if eq (len .Docs) 1}}document{{else}}documents{{end}} · {{dur .Took}}</span>{{end}}
+        </div>
+        <div class="grid lg:grid-cols-12">
+          <div class="min-w-0 border-b border-border lg:col-span-4 lg:border-r lg:border-b-0">
+            <pre class="code max-h-80 overflow-auto p-4 text-xs leading-relaxed" data-json-highlight>{{.Stage}}</pre>
+          </div>
+          <div class="min-w-0 lg:col-span-8">
+            {{if .Skipped}}
+            <p class="p-4 text-sm text-muted">Not run in preview: this stage, or one before it, writes to a collection.</p>
+            {{else if .Error}}
+            <div class="p-4">
+              <div role="alert" class="alert alert-error">
+                {{template "icon" "alert"}}
+                <p class="min-w-0 break-words whitespace-pre-wrap">{{.Error}}</p>
+              </div>
+            </div>
+            {{else if .Docs}}
+            <div class="max-h-80 divide-y divide-border overflow-auto">
+              {{range .Docs}}<pre class="code overflow-x-auto p-4 text-xs leading-relaxed" data-json-highlight>{{.JSON}}</pre>{{end}}
+            </div>
+            {{else}}
+            <p class="p-4 text-sm text-muted">No documents come out of this stage.</p>
+            {{end}}
+          </div>
+        </div>
+      </article>
+      {{else}}
+      {{template "empty" (dict "Title" "Nothing to preview" "Text" "Add at least one stage to the pipeline." "Icon" "layers")}}
+      {{end}}
+    </section>
+    {{end}}
+
     {{with $d.Explain}}
     <section class="grid gap-4 md:gap-6" aria-labelledby="agg-explain-title">
       <div class="stagger grid grid-cols-2 gap-4 md:gap-6 xl:grid-cols-4">
@@ -78,7 +130,11 @@
           <p>Collection scan: no index was used. An index on the fields in your first <span class="code">$match</span> or <span class="code">$sort</span> can speed this up.</p>
         </div>
         {{end}}
-        <pre class="code max-h-[32rem] overflow-auto p-5 text-xs leading-relaxed sm:p-6" data-json-highlight>{{.JSON}}</pre>
+        {{with .Plan}}<div class="border-b border-border">{{template "planTree" .}}</div>{{end}}
+        <details{{if not .Plan}} open{{end}}>
+          <summary class="min-h-11 cursor-pointer px-5 py-3 text-xs font-medium text-muted select-none hover:text-fg sm:px-6">Raw explain output</summary>
+          <pre class="code max-h-[32rem] overflow-auto border-t border-border p-5 text-xs leading-relaxed sm:p-6" data-json-highlight>{{.JSON}}</pre>
+        </details>
       </div>
     </section>
     {{end}}
@@ -108,7 +164,11 @@
       {{if .Truncated}}
       <div class="alert alert-warning rounded-none border-x-0 border-t-0">
         {{template "icon" "info"}}
+        {{if .TooLarge}}
+        <p>The results are too large to show in full. Add a <span class="code">$project</span> or <span class="code">$limit</span> stage.</p>
+        {{else}}
         <p>Showing the first {{num $d.Limit}} documents. Raise the limit or add a <span class="code">$limit</span> stage to control the output.</p>
+        {{end}}
       </div>
       {{end}}
 
@@ -152,9 +212,11 @@
   </div>
 </div>
 
+{{template "saveQueryDialog" (dict "Action" (print (collURL $.CurrentConn $.CurrentDB $.CurrentColl) "/saved") "Kind" "aggregate" "From" "#agg-form" "Fields" $d.Fields)}}
+
 {{if $d.CanSaveView}}
 <dialog id="dlg-save-view" class="dialog-panel" aria-labelledby="dlg-save-view-title">
-  <form method="post" action="{{dbURL $.CurrentConn $.CurrentDB}}/views" data-loading>
+  <form method="post" action="{{dbURL $.CurrentConn $.CurrentDB}}/views" data-loading data-fill-from="#agg-form">
     <input type="hidden" name="source" value="{{$.CurrentColl}}">
     <div class="border-b border-border px-5 py-4 sm:px-6">
       <h2 id="dlg-save-view-title" class="text-base font-semibold">Save pipeline as view</h2>
@@ -168,7 +230,7 @@
       <div class="field">
         <label for="view-pipeline" class="label">Pipeline</label>
         <textarea id="view-pipeline" name="pipeline" rows="8" spellcheck="false" autocomplete="off" class="textarea" data-json>{{$d.Pipeline}}</textarea>
-        <p class="hint">Copied from the editor when this page loaded; edits made since are not included. <span class="code">$out</span> and <span class="code">$merge</span> are not allowed in views.</p>
+        <p class="hint">Copied from the editor. <span class="code">$out</span> and <span class="code">$merge</span> are not allowed in views.</p>
       </div>
     </div>
     <div class="flex justify-end gap-2 border-t border-border px-5 py-4 sm:px-6">

@@ -2,6 +2,9 @@
 {{$d := .Data}}
 <div class="flex flex-wrap gap-2">
   <a class="btn btn-secondary" href="{{$d.ExportURL}}">{{template "icon" "download"}}Export</a>
+  {{if $d.CanEditView}}
+  <a class="btn btn-secondary" href="{{collURL $.CurrentConn $.CurrentDB $.CurrentColl}}/view">{{template "icon" "edit"}}Edit view</a>
+  {{end}}
   {{if not $d.IsView}}
   {{if or (can $.User "update" $.CurrentConn $.CurrentDB $.CurrentColl) (can $.User "remove" $.CurrentConn $.CurrentDB $.CurrentColl)}}
   <a class="btn btn-secondary" href="{{$d.BulkURL}}">{{template "icon" "layers"}}Bulk update/delete</a>
@@ -19,7 +22,7 @@
 {{template "collTabs" (dict "Conn" $.CurrentConn "DB" $.CurrentDB "Coll" $.CurrentColl "Active" "documents" "IsView" $d.IsView "User" $.User)}}
 
 <div class="grid gap-4 md:gap-6">
-  <form method="get" action="{{$base}}" class="card" data-loading data-loading-target="#coll-results">
+  <form id="q-form" method="get" action="{{$base}}" class="card" data-loading data-loading-target="#coll-results">
     {{if eq $d.View "json"}}<input type="hidden" name="view" value="json">{{end}}
     <div class="card-header flex-wrap">
       <div class="min-w-0">
@@ -28,7 +31,7 @@
       </div>
       <div class="flex flex-wrap items-center gap-2 text-xs text-muted">
         <span class="badge badge-gray tabular-nums">{{num $d.Info.Count}} {{if eq $d.Info.Count 1}}document{{else}}documents{{end}}</span>
-        {{if $d.IsView}}<span class="badge badge-blue">view on <span class="font-mono">{{$d.Info.ViewOn}}</span></span>{{end}}
+        {{if $d.IsView}}<span class="badge badge-blue">view{{with $d.Info.ViewOn}} on <span class="font-mono">{{.}}</span>{{end}}</span>{{end}}
         {{if eq $d.Info.Type "timeseries"}}<span class="badge badge-blue">time series</span>{{end}}
         {{if $d.Info.Capped}}<span class="badge badge-amber">capped</span>{{end}}
         {{if not $d.IsView}}
@@ -56,36 +59,47 @@
         <summary class="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-medium select-none hover:text-fg">
           <span class="transition-transform group-open:rotate-90">{{template "icon" "chevron-right"}}</span>
           Options
-          <span class="truncate font-normal text-faint">projection, sort, collation, skip, limit</span>
+          <span class="truncate font-normal text-faint">projection, sort, collation, skip, limit, max time</span>
         </summary>
         <div class="grid gap-4 border-t border-border p-4 sm:grid-cols-2 lg:grid-cols-12">
-          <div class="field lg:col-span-3">
+          <div class="field lg:col-span-4">
             <label class="label" for="q-project">Projection</label>
             <input id="q-project" class="input font-mono" name="project" value="{{$d.Q.Project}}" placeholder='{"name": 1, "_id": 0}' autocomplete="off" spellcheck="false">
           </div>
-          <div class="field lg:col-span-3">
+          <div class="field lg:col-span-4">
             <label class="label" for="q-sort">Sort</label>
             <input id="q-sort" class="input font-mono" name="sort" value="{{$d.Q.Sort}}" placeholder='{"createdAt": -1}' autocomplete="off" spellcheck="false">
           </div>
-          <div class="field lg:col-span-3">
+          <div class="field lg:col-span-4">
             <label class="label" for="q-collation">Collation</label>
             <input id="q-collation" class="input font-mono" name="collation" value="{{$d.Q.Collation}}" placeholder='{"locale": "en", "strength": 2}' autocomplete="off" spellcheck="false">
           </div>
-          <div class="field lg:col-span-2">
+          <div class="field lg:col-span-4">
             <label class="label" for="q-skip">Skip</label>
             <input id="q-skip" class="input" type="number" min="0" name="skip" value="{{$d.Q.Skip}}" placeholder="0">
           </div>
-          <div class="field lg:col-span-1">
+          <div class="field lg:col-span-4">
             <label class="label" for="q-limit">Limit</label>
             <select id="q-limit" class="select" name="limit">
               {{range $d.Limits}}<option value="{{.}}"{{if eq . $d.LimitValue}} selected{{end}}>{{.}}</option>{{end}}
             </select>
           </div>
+          <div class="field lg:col-span-4">
+            <label class="label" for="q-maxtime">Max time (ms)</label>
+            <input id="q-maxtime" class="input" type="number" min="0" max="600000" name="maxTimeMS" value="{{$d.Q.MaxTimeMS}}" placeholder="60000">
+          </div>
           <p class="hint sm:col-span-2 lg:col-span-12">Use JSON with quoted keys. Extended JSON and helpers like <span class="code">ObjectId("…")</span> or <span class="code">ISODate("…")</span> work.</p>
         </div>
       </details>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" class="btn btn-secondary h-11 flex-auto sm:h-10 sm:flex-none" data-dialog-open="dlg-save-query">{{template "icon" "plus"}}Save query</button>
+        <button type="submit" name="kind" value="find" formmethod="post" formaction="{{$base}}/code" class="btn btn-ghost h-11 flex-auto sm:h-10 sm:flex-none">{{template "icon" "code"}}Export to language</button>
+      </div>
     </div>
   </form>
+
+  {{template "savedPanel" $d.Saved}}
+  {{template "saveQueryDialog" (dict "Action" (print $base "/saved") "Kind" "find" "From" "#q-form" "Fields" $d.Q.Fields)}}
 
   {{if $d.Error}}
   <div role="alert" class="alert alert-error">
@@ -115,6 +129,7 @@
       <div class="bg-surface px-5 py-4"><dt class="text-xs text-muted">Keys examined</dt><dd class="mt-1 text-lg font-semibold tabular-nums">{{num .Summary.KeysExamined}}</dd></div>
       <div class="bg-surface px-5 py-4"><dt class="text-xs text-muted">Time</dt><dd class="mt-1 text-lg font-semibold tabular-nums">{{num .Summary.ExecutionMillis}} ms</dd></div>
     </dl>
+    {{with .Plan}}<div class="border-t border-border">{{template "planTree" .}}</div>{{end}}
     <details class="border-t border-border">
       <summary class="cursor-pointer px-5 py-3 text-xs font-medium text-muted select-none hover:text-fg">Raw explain output</summary>
       <pre class="code max-h-96 overflow-auto border-t border-border px-5 py-4" data-json-highlight>{{.JSON}}</pre>
@@ -138,16 +153,23 @@
       </div>
     </div>
 
+    {{if .Truncated}}
+    <div class="alert alert-warning rounded-none border-x-0 border-t-0">{{template "icon" "info"}}<p>This page was cut short because the documents are very large. Use a projection to see more per page.</p></div>
+    {{end}}
+
     {{if .Docs}}
       {{if eq $d.View "json"}}
       <div class="stagger grid gap-3 p-4 sm:p-5">
-        {{range $doc := .Docs}}
+        {{range $i, $doc := .Docs}}
         <article class="overflow-hidden rounded-xl border border-border">
-          <div class="flex items-center justify-between gap-2 border-b border-border bg-bg-subtle py-1 pr-1 pl-4">
-            <a class="link min-w-0 truncate font-mono text-xs" href="{{$base}}/d/{{$doc.ID}}">{{$doc.IDText}}</a>
-            {{template "collection.actions" (dict "Doc" $doc "Root" $ "Back" $d.Back)}}
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-bg-subtle py-1 pr-1 pl-4">
+            <a class="link min-w-0 flex-1 truncate font-mono text-xs" href="{{$base}}/d/{{$doc.ID}}">{{$doc.IDText}}</a>
+            <div class="flex items-center gap-0.5">
+              <button type="button" class="btn btn-ghost btn-sm h-11 sm:h-8" data-copy-from="#doc-json-{{$i}}" aria-label="Copy document">Copy JSON</button>
+              {{template "collection.actions" (dict "Doc" $doc "Root" $ "Back" $d.Back)}}
+            </div>
           </div>
-          <pre class="code max-h-[28rem] overflow-auto p-4" data-json-highlight>{{$doc.JSON}}</pre>
+          <pre id="doc-json-{{$i}}" class="code max-h-[28rem] overflow-auto p-4" data-json-highlight>{{$doc.JSON}}</pre>
         </article>
         {{end}}
       </div>

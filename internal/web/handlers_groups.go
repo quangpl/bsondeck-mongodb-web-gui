@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/http"
@@ -13,7 +14,7 @@ import (
 // groupAdmin is a defensive re-check of the middleware admin gate.
 func (s *Server) groupAdmin(w http.ResponseWriter, r *http.Request) bool {
 	if !s.user(r).IsAdmin() {
-		s.fail(w, r, http.StatusForbidden, "This page is only available to administrators.")
+		s.fail(w, r, http.StatusForbidden, "This page is only available to the administrator.")
 		return false
 	}
 	return true
@@ -29,14 +30,25 @@ func (s *Server) groupConnNames() map[string]string {
 	return names
 }
 
-func groupGrantText(g auth.Grant, conns map[string]string) string {
+var grantRoleLabels = func() map[auth.DBRole]string {
+	labels := map[auth.DBRole]string{}
+	for _, ri := range auth.DBRoles() {
+		labels[ri.Role] = ri.Label
+	}
+	return labels
+}()
+
+// grantText is the one-line summary of a grant, with wildcards spelled out.
+func grantText(g auth.Grant, conns map[string]string) string {
 	conn := "All connections"
 	if g.Conn != "*" {
-		if conn = conns[g.Conn]; conn == "" {
-			conn = g.Conn
-		}
+		conn = cmp.Or(conns[g.Conn], "Removed connection")
 	}
-	text := string(g.Role) + " · " + conn + " › " + g.DB
+	db := g.DB
+	if db == "*" {
+		db = "All databases"
+	}
+	text := cmp.Or(grantRoleLabels[g.Role], string(g.Role)) + " · " + conn + " › " + db
 	if g.Collection != "" {
 		text += " › " + g.Collection
 	}
@@ -85,7 +97,7 @@ func (s *Server) handleGroups(w http.ResponseWriter, r *http.Request) {
 				row.More = len(g.Grants) - groupSummaryLines
 				break
 			}
-			row.Summary = append(row.Summary, groupGrantText(gr, conns))
+			row.Summary = append(row.Summary, grantText(gr, conns))
 		}
 		data.Groups = append(data.Groups, row)
 	}
@@ -106,18 +118,17 @@ type groupMatrixRow struct {
 }
 
 type groupForm struct {
-	IsNew       bool
-	ID          string
-	Name        string
-	Description string
-	Grants      []auth.Grant
-	Error       string
-	Group       *auth.Group // persisted group when editing (title, timestamps)
-	Members     []auth.User
-	Conns       []auth.Connection
-	Roles       []auth.RoleInfo
-	Matrix      []groupMatrixRow
-	Blank       auth.Grant
+	IsNew   bool
+	ID      string
+	Name    string
+	Grants  []auth.Grant
+	Error   string
+	Group   *auth.Group // persisted group when editing (title, timestamps)
+	Members []auth.User
+	Conns   []auth.Connection
+	Roles   []auth.RoleInfo
+	Matrix  []groupMatrixRow
+	Blank   auth.Grant
 }
 
 func groupMatrix(roles []auth.RoleInfo) []groupMatrixRow {
@@ -134,13 +145,13 @@ func groupMatrix(roles []auth.RoleInfo) []groupMatrixRow {
 }
 
 func (s *Server) renderGroupForm(w http.ResponseWriter, r *http.Request, status int, f *groupForm) {
+	if f.Error != "" {
+		auditFrom(r).Error = f.Error
+	}
 	f.Roles = auth.DBRoles()
 	f.Matrix = groupMatrix(f.Roles)
 	f.Conns = s.store.ListConnections()
-	f.Blank = auth.Grant{Conn: "*"}
-	if len(f.Conns) == 1 {
-		f.Blank.Conn = f.Conns[0].ID
-	}
+	f.Blank = auth.Grant{Conn: "*", DB: "*", Role: auth.DBRoleAll}
 	title, last := "New group", "New"
 	if f.Group != nil {
 		title, last = f.Group.Name, f.Group.Name
@@ -154,11 +165,9 @@ func (s *Server) renderGroupForm(w http.ResponseWriter, r *http.Request, status 
 }
 
 // groupReadForm reads the group form; grant_* are parallel arrays, one entry per editor row.
+// Every submitted row was added by the admin, so an empty field means "all" and no row is skipped.
 func groupReadForm(r *http.Request) *groupForm {
-	f := &groupForm{
-		Name:        strings.TrimSpace(r.PostFormValue("name")),
-		Description: strings.TrimSpace(r.PostFormValue("description")),
-	}
+	f := &groupForm{Name: strings.TrimSpace(r.PostFormValue("name"))}
 	conns, dbs, colls, roles := r.PostForm["grant_conn"], r.PostForm["grant_db"], r.PostForm["grant_coll"], r.PostForm["grant_role"]
 	at := func(vals []string, i int) string {
 		if i < len(vals) {
@@ -167,10 +176,14 @@ func groupReadForm(r *http.Request) *groupForm {
 		return ""
 	}
 	for i := range max(len(conns), len(dbs), len(colls), len(roles)) {
-		g := auth.Grant{Conn: at(conns, i), DB: at(dbs, i), Collection: at(colls, i), Role: auth.DBRole(at(roles, i))}
-		// The connection and role selects always submit a value, so a row counts as empty when both text inputs are.
-		if g.DB == "" && g.Collection == "" {
-			continue
+		g := auth.Grant{
+			Conn:       cmp.Or(at(conns, i), "*"),
+			DB:         cmp.Or(at(dbs, i), "*"),
+			Collection: at(colls, i),
+			Role:       cmp.Or(auth.DBRole(at(roles, i)), auth.DBRoleAll),
+		}
+		if g.Collection == "*" {
+			g.Collection = ""
 		}
 		f.Grants = append(f.Grants, g)
 	}
@@ -190,8 +203,27 @@ func (f *groupForm) validate(conns map[string]string) string {
 	return ""
 }
 
+// groupAudit is the audit view of a group.
+type groupAudit struct {
+	Name        string   `json:"name"`
+	Permissions []string `json:"permissions"`
+	Members     []string `json:"members"`
+}
+
+func (s *Server) groupAudit(g *auth.Group) groupAudit {
+	conns := s.groupConnNames()
+	a := groupAudit{Name: g.Name, Permissions: []string{}, Members: []string{}}
+	for _, gr := range g.Grants {
+		a.Permissions = append(a.Permissions, grantText(gr, conns))
+	}
+	for _, m := range s.store.GroupMembers(g.ID) {
+		a.Members = append(a.Members, m.Username)
+	}
+	return a
+}
+
 func groupIsUserError(err error) bool {
-	for _, e := range []error{auth.ErrInvalidName, auth.ErrNameTaken, auth.ErrInvalidGrant, auth.ErrInvalidRole} {
+	for _, e := range []error{auth.ErrInvalidName, auth.ErrNameTaken, auth.ErrInvalidGrant} {
 		if errors.Is(err, e) {
 			return true
 		}
@@ -225,9 +257,14 @@ func (s *Server) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
 	}
 	f := groupReadForm(r)
 	f.IsNew = true
+	rec := auditFrom(r)
+	rec.Target, rec.Summary = f.Name, "Create group "+f.Name
 	if f.Error = f.validate(s.groupConnNames()); f.Error == "" {
-		g, err := s.store.CreateGroup(f.Name, f.Description, f.Grants)
+		g, err := s.store.CreateGroup(f.Name, f.Grants)
 		if err == nil {
+			after := s.groupAudit(g)
+			rec.Target, rec.After = g.Name, auditJSON(after)
+			rec.Summary = "Created group " + g.Name + " with permissions: " + cmp.Or(strings.Join(after.Permissions, ", "), "none")
 			s.flashRedirect(w, r, "/admin/groups", "success", fmt.Sprintf("Group %s created.", g.Name))
 			return
 		}
@@ -249,11 +286,10 @@ func (s *Server) handleEditGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.renderGroupForm(w, r, http.StatusOK, &groupForm{
-		ID:          g.ID,
-		Name:        g.Name,
-		Description: g.Description,
-		Grants:      g.Grants,
-		Group:       g,
+		ID:     g.ID,
+		Name:   g.Name,
+		Grants: g.Grants,
+		Group:  g,
 	})
 }
 
@@ -271,9 +307,24 @@ func (s *Server) handleUpdateGroup(w http.ResponseWriter, r *http.Request) {
 	}
 	f := groupReadForm(r)
 	f.ID, f.Group = g.ID, g
+	rec := auditFrom(r)
+	rec.Target, rec.Summary = g.Name, "Update group "+g.Name
+	before := s.groupAudit(g)
 	if f.Error = f.validate(s.groupConnNames()); f.Error == "" {
-		err := s.store.UpdateGroup(g.ID, f.Name, f.Description, f.Grants)
+		err := s.store.UpdateGroup(g.ID, f.Name, f.Grants)
 		if err == nil {
+			updated, err := s.store.GetGroup(g.ID)
+			if err != nil {
+				s.serverError(w, r, err)
+				return
+			}
+			after := s.groupAudit(updated)
+			changes := listChanges("permissions", before.Permissions, after.Permissions)
+			if before.Name != after.Name {
+				changes = append([]string{"renamed from " + before.Name}, changes...)
+			}
+			rec.Target, rec.Before, rec.After = after.Name, auditJSON(before), auditJSON(after)
+			rec.Summary = "Updated group " + after.Name + ": " + cmp.Or(strings.Join(changes, "; "), "no changes")
 			s.flashRedirect(w, r, "/admin/groups", "success", fmt.Sprintf("Saved changes to %s.", f.Name))
 			return
 		}
@@ -294,9 +345,14 @@ func (s *Server) handleDeleteGroup(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	rec := auditFrom(r)
+	rec.Target, rec.Summary = g.Name, "Delete group "+g.Name
+	before := s.groupAudit(g)
 	if err := s.store.DeleteGroup(g.ID); err != nil {
 		s.serverError(w, r, err)
 		return
 	}
+	rec.Before = auditJSON(before)
+	rec.Summary = fmt.Sprintf("Deleted group %s (%d members)", g.Name, len(before.Members))
 	s.flashRedirect(w, r, "/admin/groups", "success", fmt.Sprintf("Group %s deleted.", g.Name))
 }

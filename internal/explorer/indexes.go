@@ -26,7 +26,7 @@ func (e *Explorer) ListIndexes(ctx context.Context, db, coll string) ([]IndexInf
 	if err != nil {
 		return nil, err
 	}
-	specs, _, err := readRaws(ctx, cur, 0)
+	specs, _, err := readRaws(ctx, cur, 0, maxResultBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -159,6 +159,10 @@ func (e *Explorer) CreateIndex(ctx context.Context, db, coll string, o IndexOpts
 	}
 	opts := options.Index()
 	if name := strings.TrimSpace(o.Name); name != "" {
+		// A browser resolves such a name in the drop URL to another route.
+		if name == "." || name == ".." {
+			return "", &InputError{Msg: `An index cannot be named "." or "..".`}
+		}
 		opts.SetName(name)
 	}
 	if o.Unique {
@@ -184,7 +188,42 @@ func (e *Explorer) CreateIndex(ctx context.Context, db, coll string, o IndexOpts
 		opts.SetPartialFilterExpression(partial)
 	}
 	name, err := e.Client.Database(db).Collection(coll).Indexes().CreateOne(ctx, mongo.IndexModel{Keys: keys, Options: opts})
-	return name, asInputErr(err)
+	return name, redactValues(asInputErr(err))
+}
+
+// Server messages after which document values can be quoted, with their replacements.
+var indexValueMarkers = [...]struct{ marker, text string }{
+	{"dup key:", "duplicate values exist for this index key."},
+	{"Can't extract geo keys", "Can't extract geo keys: a document has no valid location."},
+	{"point not in interval", "a point is outside the index bounds."},
+	{"language override unsupported", "language override unsupported."},
+}
+
+// redactValues cuts document values out of an index build error: creating an index does
+// not grant reading documents.
+func redactValues(err error) error {
+	var ie *InputError
+	if !errors.As(err, &ie) {
+		return err
+	}
+	cut, text := len(ie.Msg), ""
+	for _, m := range indexValueMarkers {
+		if i := strings.Index(ie.Msg, m.marker); i >= 0 && i < cut {
+			cut, text = i, m.text
+		}
+	}
+	// Any message may append the document itself, and the "caused by" detail leading to
+	// it can quote its values too.
+	if i := strings.IndexByte(ie.Msg[:cut], '{'); i >= 0 {
+		if j := strings.Index(ie.Msg[:i], "caused by"); j >= 0 {
+			i = j
+		}
+		cut, text = i, "details omitted."
+	}
+	if cut == len(ie.Msg) {
+		return err
+	}
+	return &InputError{Msg: ie.Msg[:cut] + text}
 }
 
 func (e *Explorer) DropIndex(ctx context.Context, db, coll, name string) error {

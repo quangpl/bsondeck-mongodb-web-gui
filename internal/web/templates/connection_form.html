@@ -17,7 +17,7 @@
       <div class="card-header">
         <div>
           <h2 class="card-title">Connection details</h2>
-          <p class="card-sub">{{if $f.IsNew}}Users see the name and environment; only admins see the host.{{else}}Created {{date $f.CreatedAt}} · Updated {{ago $f.UpdatedAt}}{{end}}</p>
+          <p class="card-sub">{{if $f.IsNew}}Users see the name and host, never the username or password.{{else}}Created {{date $f.CreatedAt}} · Updated {{ago $f.UpdatedAt}}{{end}}</p>
         </div>
       </div>
 
@@ -41,27 +41,6 @@
           {{else}}
           <p class="hint">Leave blank to keep the current connection string.</p>
           {{end}}
-        </div>
-
-        <fieldset class="field">
-          <legend class="label mb-2">Environment</legend>
-          <div class="grid gap-3 sm:grid-cols-2">
-            {{range $f.Envs}}
-            <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-4 transition-colors hover:bg-hover has-[:checked]:border-accent has-[:checked]:ring-1 has-[:checked]:ring-accent">
-              <input type="radio" class="radio mt-0.5" name="env" value="{{.Value}}" required {{if eq .Value $f.Env}}checked{{end}}>
-              <span class="grid gap-1.5">
-                <span class="badge {{envBadge .Value}} w-fit">{{envLabel .Value}}</span>
-                <span class="hint">{{.Hint}}</span>
-              </span>
-            </label>
-            {{end}}
-          </div>
-        </fieldset>
-
-        <div class="field">
-          <label class="label" for="conn-description">Description <span class="font-normal text-faint">(optional)</span></label>
-          <input class="input" id="conn-description" name="description" value="{{$f.Description}}" maxlength="200" autocomplete="off" placeholder="Primary replica set for the orders service">
-          <p class="hint">Helps users pick the right connection on the home page.</p>
         </div>
 
         <div class="grid gap-3 rounded-xl border border-border bg-bg-subtle p-4">
@@ -129,14 +108,10 @@
       <div class="card-header">
         <h2 class="card-title">Usage</h2>
       </div>
-      <dl class="card-body grid grid-cols-2 gap-4 text-sm">
+      <dl class="card-body text-sm">
         <div>
           <dt class="section-label">Groups</dt>
           <dd class="mt-1 text-fg">{{if $f.Groups}}{{$f.Groups}}{{else}}<span class="text-faint">Not granted</span>{{end}}</dd>
-        </div>
-        <div>
-          <dt class="section-label">Environment</dt>
-          <dd class="mt-1"><span class="badge {{envBadge $f.Env}}">{{envLabel $f.Env}}</span></dd>
         </div>
       </dl>
     </section>

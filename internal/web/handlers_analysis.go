@@ -1,12 +1,14 @@
 package web
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	"github.com/quangpl/mongoview/internal/auth"
@@ -20,6 +22,7 @@ func (s *Server) analysisColl(w http.ResponseWriter, r *http.Request) (*explorer
 		s.serverError(w, r, err)
 		return nil, false
 	}
+	s.hideSource(r, r.PathValue("db"), info)
 	return info, true
 }
 
@@ -77,8 +80,16 @@ type aggregateData struct {
 	Ran         bool
 	Result      *explorer.AggResult
 	Explain     *explorer.Explain
+	Previewed   bool
+	Stages      []explorer.StagePreview
 	Error       string
 	CanSaveView bool
+	Saved       savedPanel
+}
+
+// Fields is the editor as form values, for the save-favorite dialog.
+func (d aggregateData) Fields() map[string]string {
+	return map[string]string{"pipeline": d.Pipeline, "limit": strconv.Itoa(d.Limit)}
 }
 
 func (s *Server) handleAggregate(w http.ResponseWriter, r *http.Request) {
@@ -101,7 +112,6 @@ func (s *Server) handleAggregate(w http.ResponseWriter, r *http.Request) {
 	}
 	status := http.StatusOK
 	if r.Method == http.MethodPost {
-		d.Ran = true
 		d.Pipeline = r.PostFormValue("pipeline")
 		if n, err := strconv.Atoi(r.PostFormValue("limit")); err == nil && slices.Contains(aggLimits, n) {
 			d.Limit = n
@@ -109,11 +119,24 @@ func (s *Server) handleAggregate(w http.ResponseWriter, r *http.Request) {
 		if r.PostFormValue("view") == "json" {
 			d.View = "json"
 		}
+		a := auditFrom(r)
 		var err error
-		if r.PostFormValue("action") == "explain" {
+		switch r.PostFormValue("action") {
+		case "edit": // back from the code export page: fill the editor, run nothing
+			a.Skip = true
+		case "explain":
+			d.Ran, a.Summary = true, "Explained an aggregation pipeline"
 			d.Explain, err = s.exp(r).ExplainAggregate(r.Context(), db, coll, d.Pipeline, s.policy(r, db))
-		} else {
+		case "preview":
+			d.Ran, a.Summary = true, "Previewed the stages of an aggregation pipeline"
+			d.Stages, err = s.exp(r).PreviewStages(r.Context(), db, coll, d.Pipeline, s.policy(r, db), 0)
+			d.Previewed = err == nil
+		default:
+			d.Ran, a.Summary = true, aggRunSummary(d.Pipeline)
 			d.Result, err = s.exp(r).Aggregate(r.Context(), db, coll, d.Pipeline, s.policy(r, db), d.Limit)
+			if err == nil {
+				s.recordPipeline(r, d.Pipeline, d.Limit)
+			}
 		}
 		if err != nil {
 			if !analysisInlineErr(err) {
@@ -121,10 +144,71 @@ func (s *Server) handleAggregate(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			d.Error = userMessage(err)
+			a.Failed, a.Error = true, d.Error
 			status = http.StatusBadRequest
 		}
+	} else if id := r.URL.Query().Get("saved"); id != "" {
+		// Re-applying only fills the editor: a saved pipeline may end in $out or $merge.
+		q, err := s.loadSaved(r, id, auth.SavedAggregate)
+		var p aggPayload
+		if err == nil {
+			err = json.Unmarshal([]byte(q.Payload), &p)
+		}
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		d.Pipeline = p.Pipeline
+		if slices.Contains(aggLimits, p.Limit) {
+			d.Limit = p.Limit
+		}
+	}
+	var err error
+	if d.Saved, err = s.savedList(r, auth.SavedAggregate); err != nil {
+		s.serverError(w, r, err)
+		return
 	}
 	s.render(w, r, status, "aggregate", View{Title: coll, Subtitle: "Run aggregation pipelines and inspect how MongoDB executes them.", Crumbs: s.analysisCrumbs(r, "Aggregations"), Data: d})
+}
+
+// aggRunSummary describes a run for the audit log, naming what $out or $merge writes to.
+// The stored pipeline text can be cut short, so the summary must not depend on it.
+func aggRunSummary(pipeline string) string {
+	summary := "Ran an aggregation pipeline"
+	stages, err := explorer.ParseArray(pipeline)
+	if err != nil {
+		return summary
+	}
+	for _, st := range stages {
+		stage, _ := st.(bson.D)
+		for _, el := range stage {
+			target := el.Value
+			switch el.Key {
+			case "$merge":
+				if spec, ok := target.(bson.D); ok {
+					target = aggField(spec, "into")
+				}
+			case "$out":
+			default:
+				continue
+			}
+			if spec, ok := target.(bson.D); ok {
+				target = aggField(spec, "coll")
+			}
+			name, _ := target.(string)
+			summary += " writing to " + clipMarked(name, maxAuditName) + " (" + el.Key + ")"
+		}
+	}
+	return summary
+}
+
+func aggField(d bson.D, key string) any {
+	for _, el := range d {
+		if el.Key == key {
+			return el.Value
+		}
+	}
+	return nil
 }
 
 // ---- Schema ----
@@ -138,13 +222,15 @@ type schemaRow struct {
 }
 
 type schemaData struct {
-	Info    *explorer.CollInfo
-	Filter  string
-	Size    int
-	Sizes   []int
-	Sampled int64
-	Rows    []schemaRow
-	Error   string
+	Info       *explorer.CollInfo
+	Filter     string
+	Size       int
+	Sizes      []int
+	Sampled    int64
+	Rows       []schemaRow
+	JSONSchema string
+	Truncated  bool // some field paths were left out
+	Error      string
 }
 
 func (s *Server) handleSchema(w http.ResponseWriter, r *http.Request) {
@@ -171,17 +257,47 @@ func (s *Server) handleSchema(w http.ResponseWriter, r *http.Request) {
 		d.Error = userMessage(err)
 		status = http.StatusBadRequest
 	} else {
-		d.Sampled = sc.Sampled
+		d.Sampled, d.Truncated = sc.Sampled, sc.Truncated
 		d.Rows = make([]schemaRow, len(sc.Fields))
 		for i, f := range sc.Fields {
 			cut := strings.LastIndex(f.Path, ".") + 1
 			d.Rows[i] = schemaRow{FieldStat: f, Parent: f.Path[:cut], Leaf: f.Path[cut:]}
+		}
+		if len(d.Rows) > 0 {
+			if d.JSONSchema, err = explorer.JSONSchema(sc); err != nil {
+				s.serverError(w, r, err)
+				return
+			}
 		}
 	}
 	s.render(w, r, status, "schema", View{Title: coll, Subtitle: "Field paths, presence and value types inferred from a document sample.", Crumbs: s.analysisCrumbs(r, "Schema"), Data: d})
 }
 
 // ---- Indexes ----
+
+// indexSnapshot describes an index for the audit log; "" when it can't be read.
+func (s *Server) indexSnapshot(r *http.Request, name string) string {
+	list, err := s.exp(r).ListIndexes(r.Context(), r.PathValue("db"), r.PathValue("coll"))
+	if err != nil {
+		return ""
+	}
+	i := slices.IndexFunc(list, func(ix explorer.IndexInfo) bool { return ix.Name == name })
+	if i < 0 {
+		return ""
+	}
+	ix := list[i]
+	doc := bson.D{
+		{Key: "name", Value: ix.Name}, {Key: "keys", Value: docsEJSON(ix.Keys)},
+		{Key: "unique", Value: ix.Unique}, {Key: "sparse", Value: ix.Sparse}, {Key: "hidden", Value: ix.Hidden},
+	}
+	if ix.TTL != nil {
+		doc = append(doc, bson.E{Key: "expireAfterSeconds", Value: *ix.TTL})
+	}
+	if ix.Partial != "" {
+		doc = append(doc, bson.E{Key: "partialFilterExpression", Value: docsEJSON(ix.Partial)})
+	}
+	return explorer.ToJSON(doc, true)
+}
 
 const idxDefaultKeys = "{\n  \"field\": 1\n}"
 
@@ -233,11 +349,23 @@ func (s *Server) handleCreateIndex(w http.ResponseWriter, r *http.Request) {
 		}
 		o.TTLSeconds = n
 	}
+	// A unique index fails on duplicate values, which probes documents (more so with a partial filter).
+	if o.Unique && !s.can(w, r, auth.ActFind, db, coll) {
+		return
+	}
+	// A TTL index deletes documents.
+	if o.TTLSeconds > 0 && !s.can(w, r, auth.ActRemove, db, coll) {
+		return
+	}
+	a := auditFrom(r)
+	a.Target = o.Name
 	name, err := s.exp(r).CreateIndex(r.Context(), db, coll, o)
 	if err != nil {
 		s.flashRedirect(w, r, back, "error", userMessage(err))
 		return
 	}
+	a.Target, a.Summary = name, "Created index "+name+" on "+db+"."+coll
+	a.After = s.indexSnapshot(r, name)
 	s.flashRedirect(w, r, back, "success", "Index \""+name+"\" created.")
 }
 
@@ -247,10 +375,13 @@ func (s *Server) handleDropIndex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	back := collURL(s.connID(r), db, coll) + "/indexes"
+	a := auditFrom(r)
+	a.Target, a.Before = name, s.indexSnapshot(r, name)
 	if err := s.exp(r).DropIndex(r.Context(), db, coll, name); err != nil {
 		s.flashRedirect(w, r, back, "error", userMessage(err))
 		return
 	}
+	a.Summary = "Dropped index " + name + " on " + db + "." + coll
 	s.flashRedirect(w, r, back, "success", "Index \""+name+"\" dropped.")
 }
 
@@ -261,13 +392,18 @@ func (s *Server) handleHideIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	back := collURL(s.connID(r), db, coll) + "/indexes"
 	hidden := r.PostFormValue("hidden") == "true"
+	a := auditFrom(r)
+	a.Target, a.Before = name, s.indexSnapshot(r, name)
 	if err := s.exp(r).SetIndexHidden(r.Context(), db, coll, name, hidden); err != nil {
 		s.flashRedirect(w, r, back, "error", userMessage(err))
 		return
 	}
+	a.After = s.indexSnapshot(r, name)
 	msg := "Index \"" + name + "\" is visible to the query planner again."
+	a.Summary = "Unhid index " + name + " on " + db + "." + coll
 	if hidden {
 		msg = "Index \"" + name + "\" hidden from the query planner."
+		a.Summary = "Hid index " + name + " on " + db + "." + coll
 	}
 	s.flashRedirect(w, r, back, "success", msg)
 }
@@ -298,22 +434,31 @@ const validationTemplate = `{
 }`
 
 type validationData struct {
-	Info       *explorer.CollInfo
-	Validation explorer.Validation
-	CanEdit    bool
-	Error      string
-	Template   string
+	Info        *explorer.CollInfo
+	Validation  explorer.Validation
+	CanEdit     bool
+	CanGenerate bool
+	Generated   int64 // documents sampled for the unsaved rules in the editor
+	Notice      string
+	Error       string
+	Template    string
 }
 
-func (s *Server) renderValidation(w http.ResponseWriter, r *http.Request, status int, info *explorer.CollInfo, v explorer.Validation, errMsg string) {
+// validationSampleSize is how many documents "Generate from data" reads.
+const validationSampleSize = 1000
+
+func validationJSON(v explorer.Validation) string {
+	return explorer.ToJSON(bson.D{
+		{Key: "validationLevel", Value: v.Level}, {Key: "validationAction", Value: v.Action},
+		{Key: "validator", Value: docsEJSON(v.Validator)},
+	}, true)
+}
+
+func (s *Server) renderValidation(w http.ResponseWriter, r *http.Request, status int, d validationData) {
 	db, coll := r.PathValue("db"), r.PathValue("coll")
-	d := validationData{
-		Info:       info,
-		Validation: v,
-		CanEdit:    s.user(r).Can(auth.ActCollMod, s.connID(r), db, coll),
-		Error:      errMsg,
-		Template:   validationTemplate,
-	}
+	d.CanEdit = s.user(r).Can(auth.ActCollMod, s.connID(r), db, coll)
+	d.CanGenerate = d.CanEdit && s.user(r).Can(auth.ActFind, s.connID(r), db, coll)
+	d.Template = validationTemplate
 	s.render(w, r, status, "validation", View{Title: coll, Subtitle: "Rules every inserted or updated document must satisfy.", Crumbs: s.analysisCrumbs(r, "Validation"), Data: d})
 }
 
@@ -326,16 +471,40 @@ func (s *Server) handleValidation(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var v explorer.Validation
+	d := validationData{Info: info}
+	status := http.StatusOK
 	if info.Type != "view" {
 		got, err := s.exp(r).GetValidation(r.Context(), db, coll)
 		if err != nil {
 			s.serverError(w, r, err)
 			return
 		}
-		v = *got
+		d.Validation = *got
+		if r.URL.Query().Get("generate") != "" {
+			// Sampling reads documents, which viewing the rules does not require.
+			if !s.can(w, r, auth.ActFind, db, coll) {
+				return
+			}
+			sc, err := s.exp(r).AnalyzeSchema(r.Context(), db, coll, "", validationSampleSize)
+			switch {
+			case err != nil:
+				if !analysisInlineErr(err) {
+					s.serverError(w, r, err)
+					return
+				}
+				d.Error, status = userMessage(err), http.StatusBadRequest
+			case sc.Sampled == 0:
+				d.Notice = "There are no documents to generate rules from yet."
+			default:
+				if d.Validation.Validator, err = explorer.JSONSchema(sc); err != nil {
+					s.serverError(w, r, err)
+					return
+				}
+				d.Generated = sc.Sampled
+			}
+		}
 	}
-	s.renderValidation(w, r, http.StatusOK, info, v, "")
+	s.renderValidation(w, r, status, d)
 }
 
 func (s *Server) handleSaveValidation(w http.ResponseWriter, r *http.Request) {
@@ -356,13 +525,21 @@ func (s *Server) handleSaveValidation(w http.ResponseWriter, r *http.Request) {
 		Level:     r.PostFormValue("level"),
 		Action:    r.PostFormValue("action"),
 	}
+	a := auditFrom(r)
+	a.Target = coll
+	if old, err := s.exp(r).GetValidation(r.Context(), db, coll); err == nil {
+		a.Before = validationJSON(*old)
+	}
+	a.After = validationJSON(v)
 	if err := s.exp(r).SetValidation(r.Context(), db, coll, v); err != nil {
 		if !analysisInlineErr(err) {
 			s.serverError(w, r, err)
 			return
 		}
-		s.renderValidation(w, r, http.StatusBadRequest, info, v, userMessage(err))
+		a.Failed, a.Error = true, userMessage(err)
+		s.renderValidation(w, r, http.StatusBadRequest, validationData{Info: info, Validation: v, Error: a.Error})
 		return
 	}
+	a.Summary = "Changed validation rules of " + db + "." + coll
 	s.flashRedirect(w, r, collURL(s.connID(r), db, coll)+"/validation", "success", "Validation rules saved.")
 }

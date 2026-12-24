@@ -26,6 +26,13 @@ func TestCan(t *testing.T) {
 		{"wrong db denied", user(g("app", "", DBRoleDBOwner)), ActFind, "c1", "other", "c", false},
 		{"star db grant", user(g("*", "", DBRoleReadWrite)), ActUpdate, "c1", "anything", "c", true},
 		{"star db grant other conn", user(g("*", "", DBRoleReadWrite)), ActUpdate, "c2", "anything", "c", false},
+		{"star db skips admin", user(g("*", "", DBRoleDBOwner)), ActFind, "c1", "admin", "c", false},
+		{"star db skips local", user(g("*", "", DBRoleDBOwner)), ActFind, "c1", "local", "oplog.rs", false},
+		{"star db skips config actions", user(g("*", "", DBRoleDBOwner)), ActDropDatabase, "c1", "config", "", false},
+		{"explicit admin grant", user(g("admin", "", DBRoleRead)), ActFind, "c1", "admin", "c", true},
+		{"db grant skips system collections", user(g("admin", "", DBRoleRead)), ActFind, "c1", "admin", "system.users", false},
+		{"star db skips system collections", user(g("*", "", DBRoleRead)), ActFind, "c1", "app", "system.js", false},
+		{"collection grant names a system collection", user(g("admin", "system.users", DBRoleRead)), ActFind, "c1", "admin", "system.users", true},
 		{"collection grant matches its collection", user(g("app", "c", DBRoleReadWrite)), ActInsert, "c1", "app", "c", true},
 		{"collection grant other collection", user(g("app", "c", DBRoleReadWrite)), ActInsert, "c1", "app", "d", false},
 		{"collection grant cannot do db-level action", user(g("app", "c", DBRoleDBOwner)), ActCreateCollection, "c1", "app", "", false},
@@ -66,6 +73,8 @@ func TestVisibility(t *testing.T) {
 		{"collection grant hides other db", collOnly, "c1", "other", "c", true, false, false},
 		{"collection grant hides other conn", collOnly, "c2", "app", "c", false, false, false},
 		{"star db sees all of its conn", star, "c1", "x", "y", true, true, true},
+		{"star db hides admin", star, "c1", "admin", "system.users", true, false, false},
+		{"star db hides system collections", star, "c1", "x", "system.profile", true, true, false},
 		{"star db hides other conn", star, "c2", "x", "y", false, false, false},
 		{"star conn sees everything", everywhere, "c9", "x", "y", true, true, true},
 		{"unknown role sees nothing", badRole, "c1", "app", "c", false, false, false},
@@ -94,11 +103,12 @@ func TestValidateGrant(t *testing.T) {
 		{"collection", Grant{Conn: "c1", DB: "app", Collection: "users", Role: DBRoleReadWrite}, true},
 		{"star db", Grant{Conn: "c1", DB: "*", Role: DBRoleDBOwner}, true},
 		{"star conn", Grant{Conn: "*", DB: "*", Role: DBRoleRead}, true},
-		{"empty conn", Grant{DB: "app", Role: DBRoleRead}, false},
-		{"empty db", Grant{Conn: "c1", Role: DBRoleRead}, false},
-		{"star collection", Grant{Conn: "c1", DB: "app", Collection: "*", Role: DBRoleRead}, false},
+		{"empty conn", Grant{DB: "app", Role: DBRoleRead}, true},
+		{"empty db", Grant{Conn: "c1", Role: DBRoleRead}, true},
+		{"star collection", Grant{Conn: "c1", DB: "app", Collection: "*", Role: DBRoleRead}, true},
 		{"unknown role", Grant{Conn: "c1", DB: "app", Role: "root"}, false},
-		{"empty role", Grant{Conn: "c1", DB: "app"}, false},
+		{"empty role", Grant{Conn: "c1", DB: "app"}, true},
+		{"all empty", Grant{}, true},
 		{"invalid db name", Grant{Conn: "c1", DB: "a.b", Role: DBRoleRead}, false},
 	}
 	for _, tt := range tests {
@@ -122,25 +132,9 @@ func TestNormalizeGrantsDedupes(t *testing.T) {
 	}
 }
 
-func TestEnvs(t *testing.T) {
-	want := []Env{EnvProduction, EnvStaging, EnvDevelopment, EnvLocal}
-	got := Envs()
-	if len(got) != len(want) {
-		t.Fatalf("Envs() = %v", got)
-	}
-	for i := range want {
-		if got[i] != want[i] || !got[i].Valid() {
-			t.Errorf("Envs()[%d] = %q, want valid %q", i, got[i], want[i])
-		}
-	}
-	if Env("prod").Valid() {
-		t.Error(`Env("prod") must be invalid`)
-	}
-}
-
 func TestRoleTables(t *testing.T) {
 	roles := DBRoles()
-	want := []DBRole{DBRoleRead, DBRoleReadWrite, DBRoleDBAdmin, DBRoleDBOwner}
+	want := []DBRole{DBRoleAll, DBRoleRead, DBRoleReadWrite, DBRoleDBAdmin, DBRoleDBOwner}
 	if len(roles) != len(want) {
 		t.Fatalf("DBRoles() has %d roles, want %d", len(roles), len(want))
 	}

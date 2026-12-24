@@ -37,11 +37,14 @@ const (
 	sessionCookie = "mv_session"
 	flashCookie   = "mv_flash"
 	maxBodyBytes  = 64 << 20
+	bodyTimeout   = time.Minute      // to receive a request body
+	importTimeout = 15 * time.Minute // for an authorized upload
 )
 
 type Config struct {
 	SessionTTL    time.Duration
 	SecureCookies bool
+	TrustedProxy  bool // the client address is the last X-Forwarded-For hop
 	Version       string
 }
 
@@ -51,6 +54,7 @@ type Server struct {
 	pool     *explorer.Pool
 	pages    map[string]*template.Template
 	assetVer string
+	logins   throttle // failed password checks
 }
 
 type Crumb struct{ Label, URL string }
@@ -64,7 +68,6 @@ type Flash struct {
 // Host is the connection string's host list only, never credentials or options.
 type ConnRef struct {
 	ID, Name string
-	Env      auth.Env
 	Host     string
 }
 
@@ -108,11 +111,11 @@ func New(cfg Config, store *auth.Store, pool *explorer.Pool) (*Server, error) {
 	}
 	for _, e := range entries {
 		name := e.Name()
-		if e.IsDir() || !strings.HasSuffix(name, ".html") || name == "layout.html" || name == "partials.html" {
+		if e.IsDir() || !strings.HasSuffix(name, ".html") || name == "layout.html" || name == "partials.html" || name == "logs_table.html" {
 			continue
 		}
 		t, err := template.New("layout.html").Funcs(templateFuncs).
-			ParseFS(assets, "templates/layout.html", "templates/partials.html", "templates/"+name)
+			ParseFS(assets, "templates/layout.html", "templates/partials.html", "templates/logs_table.html", "templates/"+name)
 		if err != nil {
 			return nil, fmt.Errorf("parse template %s: %w", name, err)
 		}
@@ -127,7 +130,7 @@ func New(cfg Config, store *auth.Store, pool *explorer.Pool) (*Server, error) {
 		}
 	}
 	h := sha256.New()
-	for _, f := range []string{"static/app.css", "static/app.js"} {
+	for _, f := range []string{"static/app.css", "static/app.js", "static/perf.js"} {
 		b, err := assets.ReadFile(f)
 		if err != nil {
 			return nil, err
@@ -147,8 +150,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /static/", staticHandler(static))
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /login", s.handleLoginPage)
-	mux.HandleFunc("POST /login", s.handleLogin)
-	mux.HandleFunc("POST /logout", s.handleLogout)
+	mux.Handle("POST /login", s.audit(http.HandlerFunc(s.handleLogin)))
+	mux.Handle("POST /logout", s.audit(http.HandlerFunc(s.handleLogout)))
 	mux.HandleFunc("/", s.handleNotFound)
 
 	authed := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, s.requireUser(h)) }
@@ -196,12 +199,19 @@ func (s *Server) Handler() http.Handler {
 	conn("POST", c+"/indexes/{name}/hidden", s.handleHideIndex)
 	conn("GET", c+"/validation", s.handleValidation)
 	conn("POST", c+"/validation", s.handleSaveValidation)
+	conn("POST", c+"/saved", s.handleSaveQuery)
+	conn("POST", c+"/saved/{sid}/delete", s.handleDeleteSavedQuery)
+	conn("POST", c+"/code", s.handleQueryCode)
+	conn("GET", c+"/view", s.handleEditView)
+	conn("POST", c+"/view", s.handleUpdateView)
 
 	connAdmin("GET", "/server", s.handleServer)
 	connAdmin("GET", "/ops", s.handleOps)
 	connAdmin("POST", "/ops/kill", s.handleKillOp)
 	connAdmin("GET", "/shell", s.handleShell)
 	connAdmin("POST", "/shell", s.handleShell)
+	connAdmin("GET", "/performance", s.handlePerformance)
+	connAdmin("GET", "/performance/data", s.handlePerformanceData)
 
 	admin("GET /admin/users", s.handleUsers)
 	admin("GET /admin/users/new", s.handleNewUser)
@@ -210,6 +220,10 @@ func (s *Server) Handler() http.Handler {
 	admin("POST /admin/users/{id}", s.handleUpdateUser)
 	admin("POST /admin/users/{id}/password", s.handleSetUserPassword)
 	admin("POST /admin/users/{id}/delete", s.handleDeleteUser)
+	admin("GET /admin/users/{id}/activity", s.handleUserActivity)
+
+	admin("GET /admin/logs", s.handleLogs)
+	admin("GET /admin/logs/{id}", s.handleLogDetail)
 
 	admin("GET /admin/groups", s.handleGroups)
 	admin("GET /admin/groups/new", s.handleNewGroup)
@@ -229,7 +243,7 @@ func (s *Server) Handler() http.Handler {
 
 	var h http.Handler = mux
 	h = http.NewCrossOriginProtection().Handler(h)
-	h = limitBody(h)
+	h = bodyDeadline(h)
 	h = securityHeaders(h)
 	h = recoverPanics(h)
 	return logRequests(h)
@@ -238,6 +252,7 @@ func (s *Server) Handler() http.Handler {
 // ---- middleware ----
 
 func (s *Server) requireUser(next http.Handler) http.Handler {
+	next = s.audit(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u := s.sessionUser(w, r)
 		if u == nil {
@@ -257,7 +272,7 @@ func (s *Server) requireUser(next http.Handler) http.Handler {
 func (s *Server) requireAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.user(r).IsAdmin() {
-			s.fail(w, r, http.StatusForbidden, "This page is only available to administrators.")
+			s.fail(w, r, http.StatusForbidden, "This page is only available to the administrator.")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -270,18 +285,23 @@ func (s *Server) requireConn(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u := s.user(r)
 		id := r.PathValue("conn")
+		const noConn = "Connection not found, or you don't have access to it."
+		if !u.CanSeeConn(id) {
+			s.deny(w, r, http.StatusNotFound, noConn)
+			return
+		}
 		c, err := s.store.GetConnection(id)
-		if err != nil || !u.CanSeeConn(id) {
-			s.fail(w, r, http.StatusNotFound, "Connection not found, or you don't have access to it.")
+		if err != nil {
+			s.fail(w, r, http.StatusNotFound, noConn)
 			return
 		}
 		if db := r.PathValue("db"); db != "" {
 			if !u.CanSeeDB(id, db) {
-				s.fail(w, r, http.StatusNotFound, "Database not found, or you don't have access to it.")
+				s.deny(w, r, http.StatusNotFound, "Database not found, or you don't have access to it.")
 				return
 			}
 			if coll := r.PathValue("coll"); coll != "" && !u.CanSeeCollection(id, db, coll) {
-				s.fail(w, r, http.StatusNotFound, "Collection not found, or you don't have access to it.")
+				s.deny(w, r, http.StatusNotFound, "Collection not found, or you don't have access to it.")
 				return
 			}
 		}
@@ -291,8 +311,9 @@ func (s *Server) requireConn(next http.Handler) http.Handler {
 			if errors.Is(err, context.Canceled) {
 				return
 			}
-			slog.Warn("connect failed", "conn", c.Name, "err", err)
-			s.fail(w, r.WithContext(ctx), http.StatusBadGateway, "Could not connect to "+c.Name+": "+err.Error())
+			msg := connErrText(err, *c)
+			slog.Warn("connect failed", "conn", c.Name, "err", msg)
+			s.fail(w, r.WithContext(ctx), http.StatusBadGateway, "Could not connect to "+c.Name+": "+msg)
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, expKey{}, ex)))
@@ -321,9 +342,15 @@ func securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-func limitBody(next http.Handler) http.Handler {
+// bodyDeadline stops a client that stalls its request body from holding a connection forever.
+// Size limits are set where bodies are parsed, in audit.
+func bodyDeadline(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		// Without a body the server is already reading in the background, and a deadline
+		// would cancel the request's context.
+		if r.Body != http.NoBody {
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(bodyTimeout))
+		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -429,6 +456,12 @@ func (s *Server) clearSessionCookie(w http.ResponseWriter) {
 }
 
 func (s *Server) flashRedirect(w http.ResponseWriter, r *http.Request, url, kind, msg string) {
+	switch rec := auditFrom(r); kind {
+	case "error":
+		rec.Failed, rec.Error = true, msg
+	case "success":
+		rec.flash = msg
+	}
 	if utf8.RuneCountInString(msg) > 400 {
 		msg = string([]rune(msg)[:400]) + "…"
 	}
@@ -543,11 +576,23 @@ func (s *Server) can(w http.ResponseWriter, r *http.Request, a auth.Action, db, 
 	if coll != "" {
 		ns += "." + coll
 	}
-	s.fail(w, r, http.StatusForbidden, fmt.Sprintf("Your account lacks the %q privilege on %s. Ask an administrator to add you to a group that includes it.", a, ns))
+	s.fail(w, r, http.StatusForbidden, fmt.Sprintf("Your account lacks the %q privilege on %s. Ask the administrator to add you to a group that includes it.", a, ns))
 	return false
 }
 
+// deny rejects a request the user has no access to; it is audited as access.denied.
+func (s *Server) deny(w http.ResponseWriter, r *http.Request, status int, msg string) {
+	auditFrom(r).denied = true
+	s.fail(w, r, status, msg)
+}
+
+// fail renders the error page. 403 always counts as an access denial in the audit log.
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, status int, msg string) {
+	rec := auditFrom(r)
+	rec.Failed, rec.Error = true, msg
+	if status == http.StatusForbidden {
+		rec.denied = true
+	}
 	s.render(w, r, status, "error", View{
 		Title: http.StatusText(status),
 		Data:  errorData{Status: status, Message: msg},
@@ -557,8 +602,8 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, status int, msg st
 
 // auth errors are user-facing sentences, possibly wrapped with detail (e.g. which grant is invalid).
 var authErrors = []error{
-	auth.ErrInvalidCredentials, auth.ErrUsernameTaken, auth.ErrLastAdmin, auth.ErrWeakPassword, auth.ErrInvalidUsername,
-	auth.ErrInvalidGrant, auth.ErrInvalidRole, auth.ErrNameTaken, auth.ErrInvalidName, auth.ErrInvalidURI,
+	auth.ErrInvalidCredentials, auth.ErrUsernameTaken, auth.ErrAdminProtected, auth.ErrWeakPassword, auth.ErrInvalidUsername,
+	auth.ErrInvalidGrant, auth.ErrNameTaken, auth.ErrInvalidName, auth.ErrInvalidURI,
 }
 
 func (s *Server) serverError(w http.ResponseWriter, r *http.Request, err error) {
@@ -628,6 +673,26 @@ func userMessage(err error) string {
 
 // ---- visibility helpers ----
 
+// hideSource blanks a view's source collection name when the user may not see that collection.
+func (s *Server) hideSource(r *http.Request, db string, ci *explorer.CollInfo) {
+	if ci.ViewOn != "" && !s.user(r).CanSeeCollection(s.connID(r), db, ci.ViewOn) {
+		ci.ViewOn = ""
+	}
+}
+
+// sameOrigin reports whether a GET came from MongoView itself or was typed or bookmarked.
+// CrossOriginProtection does not cover GET, so handlers that record something check this.
+func sameOrigin(r *http.Request) bool {
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "same-origin", "none":
+		return true
+	case "": // browsers omit it over plain HTTP, except on localhost
+		ref, err := url.Parse(r.Referer())
+		return err == nil && ref.Host != "" && ref.Host == r.Host
+	}
+	return false
+}
+
 var errNoConn = errors.New("no connection selected")
 
 func (s *Server) visibleDatabases(r *http.Request) ([]explorer.DBInfo, error) {
@@ -662,6 +727,7 @@ func (s *Server) visibleCollections(r *http.Request, db string) ([]explorer.Coll
 	out := all[:0]
 	for _, c := range all {
 		if u.CanSeeCollection(conn, db, c.Name) {
+			s.hideSource(r, db, &c)
 			out = append(out, c)
 		}
 	}
@@ -681,7 +747,7 @@ func (s *Server) connRefs(u *auth.User) []ConnRef {
 	var out []ConnRef
 	for _, c := range s.store.ListConnections() {
 		if u.CanSeeConn(c.ID) {
-			out = append(out, ConnRef{ID: c.ID, Name: c.Name, Env: c.Env, Host: connHosts(c.URI)})
+			out = append(out, ConnRef{ID: c.ID, Name: c.Name, Host: connHosts(c.URI)})
 		}
 	}
 	return out
@@ -696,13 +762,14 @@ func connHosts(uri string) string {
 			return ""
 		}
 	}
-	rest, _, _ = strings.Cut(rest, "?")
-	// Strip userinfo before cutting at '/', so an unescaped '/' in a password can't leak it.
-	if i := strings.LastIndexByte(rest, '@'); i >= 0 {
-		rest = rest[i+1:]
+	if i := strings.IndexAny(rest, "/?"); i >= 0 {
+		// An '@' out here means a password with an unencoded '/' or '?': the "host" is part of it.
+		if strings.Contains(rest[i:], "@") {
+			return ""
+		}
+		rest = rest[:i]
 	}
-	rest, _, _ = strings.Cut(rest, "/")
-	return rest
+	return rest[strings.LastIndexByte(rest, '@')+1:]
 }
 
 func connURL(conn string) string { return "/conn/" + url.PathEscape(conn) }
@@ -730,8 +797,6 @@ var templateFuncs = template.FuncMap{
 	"can": func(u *auth.User, action, conn, db, coll string) bool {
 		return u != nil && u.Can(auth.Action(action), conn, db, coll)
 	},
-	"envBadge":  envBadge,
-	"envLabel":  envLabel,
 	"initials":  initials,
 	"json":      func(v any) string { return explorer.ToJSON(v, true) },
 	"add":       func(a, b any) int64 { return toInt64(a) + toInt64(b) },
@@ -741,41 +806,6 @@ var templateFuncs = template.FuncMap{
 	"join":      strings.Join,
 	"lower":     strings.ToLower,
 	"upper":     strings.ToUpper,
-}
-
-// envOf accepts auth.Env or plain strings, since template values arrive as either.
-func envOf(v any) auth.Env {
-	switch e := v.(type) {
-	case auth.Env:
-		return e
-	case string:
-		return auth.Env(e)
-	}
-	return ""
-}
-
-func envBadge(v any) string {
-	switch envOf(v) {
-	case auth.EnvProduction:
-		return "badge-red"
-	case auth.EnvStaging:
-		return "badge-amber"
-	case auth.EnvDevelopment:
-		return "badge-blue"
-	}
-	return "badge-gray"
-}
-
-func envLabel(v any) string {
-	switch envOf(v) {
-	case auth.EnvProduction:
-		return "Production"
-	case auth.EnvStaging:
-		return "Staging"
-	case auth.EnvDevelopment:
-		return "Development"
-	}
-	return "Local"
 }
 
 // initials gives up to two uppercase letters: first letters of the first two words, else the first two letters.

@@ -1,0 +1,53 @@
+{{define "content"}}
+{{$d := .Data}}
+{{$base := collURL $.CurrentConn $.CurrentDB $.CurrentColl}}
+{{$agg := eq $d.Kind "aggregate"}}
+{{template "collTabs" (dict "Conn" $.CurrentConn "DB" $.CurrentDB "Coll" $.CurrentColl "Active" (or (and $agg "aggregate") "documents") "IsView" $d.IsView "User" $.User)}}
+
+<div class="grid gap-4 md:gap-6">
+  <div>
+    {{if $agg}}
+    <form method="post" action="{{$base}}/aggregate">
+      <input type="hidden" name="pipeline" value="{{index $d.Fields "pipeline"}}">
+      <input type="hidden" name="limit" value="{{index $d.Fields "limit"}}">
+      <button type="submit" name="action" value="edit" class="btn btn-ghost h-11 sm:h-10"><span class="rotate-180">{{template "icon" "chevron-right"}}</span>Back to pipeline</button>
+    </form>
+    {{else}}
+    <a class="btn btn-ghost h-11 sm:h-10" href="{{$d.BackURL}}"><span class="rotate-180">{{template "icon" "chevron-right"}}</span>Back to query</a>
+    {{end}}
+  </div>
+
+  <section class="card min-w-0" aria-labelledby="code-title">
+    <div class="card-header flex-wrap gap-3">
+      <div class="min-w-0">
+        <h2 id="code-title" class="card-title">Export to language</h2>
+        <p class="card-sub">Replace <span class="code">localhost</span> with your own connection string. No credentials are included.</p>
+      </div>
+    </div>
+    <div class="card-body grid min-w-0 gap-4">
+      <form method="post" action="{{$base}}/code" class="flex flex-wrap gap-2" aria-label="Language" data-loading>
+        <input type="hidden" name="kind" value="{{$d.Kind}}">
+        {{range $name, $value := $d.Fields}}<input type="hidden" name="{{$name}}" value="{{$value}}">{{end}}
+        {{range $d.Languages}}
+        <button type="submit" name="lang" value="{{.ID}}" class="btn btn-sm h-11 sm:h-9 {{if eq .ID $d.Lang}}btn-primary{{else}}btn-secondary{{end}}" aria-pressed="{{if eq .ID $d.Lang}}true{{else}}false{{end}}">{{.Label}}</button>
+        {{end}}
+      </form>
+
+      {{if $d.Error}}
+      <div role="alert" class="alert alert-error">
+        {{template "icon" "alert"}}
+        <p class="min-w-0 break-words whitespace-pre-wrap">{{$d.Error}}</p>
+      </div>
+      {{else}}
+      <div class="min-w-0 overflow-hidden rounded-xl border border-border">
+        <div class="flex items-center justify-between gap-2 border-b border-border bg-bg-subtle py-1 pr-1 pl-4">
+          <span class="section-label">Code</span>
+          <button type="button" class="btn btn-ghost btn-sm h-11 sm:h-8" data-copy="{{$d.Code}}">{{template "icon" "copy"}}Copy</button>
+        </div>
+        <pre class="code max-h-[36rem] overflow-auto p-4 text-xs leading-relaxed" data-code-highlight>{{$d.Code}}</pre>
+      </div>
+      {{end}}
+    </div>
+  </section>
+</div>
+{{end}}
