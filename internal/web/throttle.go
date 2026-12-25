@@ -3,20 +3,24 @@ package web
 import (
 	"fmt"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"sync"
 	"time"
 )
 
 const (
-	throttleWindow  = 5 * time.Minute
-	maxUserFailures = 5      // per username and client address in one window
-	maxIPFailures   = 30     // per client address in one window
-	maxThrottleKeys = 10_000 // beyond this an arbitrary counter is dropped
+	throttleWindow     = 5 * time.Minute
+	maxUserFailures    = 5      // per username and client address in one window
+	maxIPFailures      = 30     // per client address in one window
+	maxAccountFailures = 20     // per username from all addresses, before each address gets one try
+	maxThrottleKeys    = 10_000 // beyond this a counter is dropped
 )
 
-// throttle counts failed password checks in memory. No counter is per username alone, so one client
-// cannot lock an account out for others. The zero value is ready to use.
+// throttle counts failed password checks in memory. An IPv6 client is its /64, which is one
+// subscriber's to choose addresses from. The count per username alone never refuses an address
+// that has not failed yet, so one client cannot lock an account out for others.
+// The zero value is ready to use.
 type throttle struct {
 	mu     sync.Mutex
 	counts map[string]failures
@@ -30,12 +34,17 @@ type failures struct {
 // take reserves one password check for username from ip, or returns how long the client has to wait.
 // A check counts as failed until succeeded takes it back, so parallel requests cannot overshoot.
 func (t *throttle) take(username, ip string, now time.Time) time.Duration {
-	key := throttleKey(username, ip)
+	ip = throttleAddr(ip)
+	key, account := throttleKey(username, ip), throttleKey(username, "")
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	user, addr := t.current(key, now), t.current(ip, now)
+	user, addr, all := t.current(key, now), t.current(ip, now), t.current(account, now)
+	limit := maxUserFailures
+	if all.n >= maxAccountFailures {
+		limit = 1
+	}
 	var wait time.Duration
-	if user.n >= maxUserFailures {
+	if user.n >= limit {
 		wait = user.until.Sub(now)
 	}
 	if addr.n >= maxIPFailures {
@@ -44,22 +53,40 @@ func (t *throttle) take(username, ip string, now time.Time) time.Duration {
 	if wait == 0 {
 		t.count(key, user, now)
 		t.count(ip, addr, now)
+		t.count(account, all, now)
 	}
 	return wait
 }
 
-// succeeded forgets the username's failures from ip and takes back the address's reserved check.
+// succeeded forgets the username's failures from ip and takes back the check reserved on the
+// address and on the account.
 func (t *throttle) succeeded(username, ip string) {
+	ip = throttleAddr(ip)
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	delete(t.counts, throttleKey(username, ip))
-	if f, ok := t.counts[ip]; ok {
-		if f.n--; f.n > 0 {
-			t.counts[ip] = f
-		} else {
-			delete(t.counts, ip)
+	for _, key := range []string{ip, throttleKey(username, "")} {
+		if f, ok := t.counts[key]; ok {
+			if f.n--; f.n > 0 {
+				t.counts[key] = f
+			} else {
+				delete(t.counts, key)
+			}
 		}
 	}
+}
+
+// throttleAddr is what failures from ip count against.
+func throttleAddr(ip string) string {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	if a = a.Unmap(); a.Is4() {
+		return a.String()
+	}
+	p, _ := a.WithZone("").Prefix(64)
+	return p.String()
 }
 
 func (t *throttle) current(key string, now time.Time) failures {
@@ -78,15 +105,26 @@ func (t *throttle) count(key string, f failures, now time.Time) {
 		t.counts = map[string]failures{}
 	}
 	if _, ok := t.counts[key]; !ok && len(t.counts) >= maxThrottleKeys {
-		for old := range t.counts {
-			delete(t.counts, old)
-			break
-		}
+		t.evict(now)
 	}
 	t.counts[key] = f
 }
 
+// evict drops one counter, preferring one that is over or small: dropping one that has reached a
+// limit would hand back the attempts it stands for.
+func (t *throttle) evict(now time.Time) {
+	var victim string
+	for key, f := range t.counts {
+		victim = key
+		if f.n < maxUserFailures || !now.Before(f.until) {
+			break
+		}
+	}
+	delete(t.counts, victim)
+}
+
 // throttleKey bounds the attacker-chosen username: valid ones are at most 64 bytes.
+// An empty ip is the account's own counter.
 func throttleKey(username, ip string) string { return ip + "\x00" + username[:min(len(username), 65)] }
 
 // tooManyAttempts sets Retry-After for a 429 and returns the message to show with it.

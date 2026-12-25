@@ -220,7 +220,8 @@ func (e *Explorer) Aggregate(ctx context.Context, db, coll, pipeline string, pol
 	if err != nil {
 		return nil, asInputErr(err)
 	}
-	return &AggResult{Docs: docsFrom(raws), Columns: Columns(raws, 12), Took: time.Since(start),
+	columns := Columns(raws, 12)
+	return &AggResult{Docs: docsFrom(raws, columns), Columns: columns, Took: time.Since(start),
 		Truncated: truncated, TooLarge: truncated && len(raws) < limit}, nil
 }
 

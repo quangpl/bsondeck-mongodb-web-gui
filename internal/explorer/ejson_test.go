@@ -190,7 +190,7 @@ func TestDocFromCells(t *testing.T) {
 		{Key: "n", Value: 3.5},
 		{Key: "o", Value: bson.D{{Key: "x", Value: true}}},
 		{Key: "z", Value: nil},
-	}))
+	}), "s", "n", "o", "z")
 	if doc.IDText != "ObjectId('"+oid.Hex()+"')" {
 		t.Errorf("IDText = %s", doc.IDText)
 	}

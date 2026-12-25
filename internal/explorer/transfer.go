@@ -182,8 +182,33 @@ func importJSON(br *bufio.Reader, im *importer) error {
 	return nil
 }
 
+// csvGuard fails a record that has too many fields before encoding/csv has built all of them.
+type csvGuard struct {
+	r      io.Reader
+	commas int
+	quoted bool
+}
+
+func (g *csvGuard) Read(p []byte) (int, error) {
+	n, err := g.r.Read(p)
+	for i, c := range p[:n] {
+		switch {
+		case c == '"':
+			g.quoted = !g.quoted
+		case g.quoted:
+		case c == '\n':
+			g.commas = 0
+		case c == ',':
+			if g.commas++; g.commas >= csvMaxColumns {
+				return i, fmt.Errorf("a line has more than %d columns", csvMaxColumns)
+			}
+		}
+	}
+	return n, err
+}
+
 func importCSV(br *bufio.Reader, im *importer) error {
-	cr := csv.NewReader(br)
+	cr := csv.NewReader(&csvGuard{r: br})
 	cr.ReuseRecord = true
 	header, err := cr.Read()
 	if errors.Is(err, io.EOF) {
@@ -191,9 +216,6 @@ func importCSV(br *bufio.Reader, im *importer) error {
 	}
 	if err != nil {
 		return &InputError{Msg: "Invalid CSV: " + err.Error()}
-	}
-	if len(header) > csvMaxColumns {
-		return &InputError{Msg: fmt.Sprintf("CSV header: more than %d columns.", csvMaxColumns)}
 	}
 	cols := make([][]string, len(header))
 	seen := map[string]bool{}

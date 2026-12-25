@@ -8,7 +8,7 @@
 </a>
 {{end}}
 {{if can .User "createCollection" .CurrentConn .CurrentDB ""}}
-{{if .Data.Collections}}
+{{if and .Data.Collections .User.IsAdmin}}
 <button type="button" class="btn btn-secondary active:scale-[0.98]" data-dialog-open="dlg-new-view">
   {{template "icon" "view"}}
   Create view
@@ -118,7 +118,7 @@
           {{end}}
           <td>
             <div class="flex justify-end gap-1">
-              {{if and $isView (can $.User "createCollection" $conn $db "") (can $.User "createCollection" $conn $db .Name) (can $.User "find" $conn $db .ViewOn)}}
+              {{if and $isView $.User.IsAdmin}}
               <a class="btn btn-ghost btn-sm h-11 sm:h-8" href="{{collURL $conn $db .Name}}/view">{{template "icon" "edit"}} Edit pipeline</a>
               {{end}}
               {{if and (eq .Type "collection") (can $.User "renameCollectionSameDB" $conn $db .Name)}}
@@ -320,7 +320,7 @@
   </form>
 </dialog>
 
-{{if .Data.Collections}}
+{{if and .Data.Collections .User.IsAdmin}}
 <dialog id="dlg-new-view" class="dialog-panel" aria-labelledby="dlg-new-view-title">
   <form method="post" action="{{dbURL $conn $db}}/views" data-loading>
     <div class="border-b border-border px-5 py-4 sm:px-6">

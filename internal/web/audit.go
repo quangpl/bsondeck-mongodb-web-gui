@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/quangpl/mongoview/internal/auth"
@@ -188,6 +189,16 @@ func (s *Server) audit(next http.Handler) http.Handler {
 				limit = maxAnonymousBody
 			} else if act, ok := bulkBodyRoutes[r.Pattern]; ok && u.Can(act, r.PathValue("conn"), r.PathValue("db"), r.PathValue("coll")) {
 				limit = maxBodyBytes
+				// Taken before the body is read, so that the memory of an upload is bounded too.
+				if r.ContentLength < 0 || r.ContentLength > maxFormBytes {
+					if !s.large.take(u.ID) {
+						sw.Header().Set("Retry-After", "30")
+						s.fail(sw, r, http.StatusServiceUnavailable, "The server is busy with other large uploads. Try again in a moment.")
+						done = true
+						return
+					}
+					defer s.large.release(u.ID)
+				}
 				if r.Pattern == importRoute {
 					// Unsupported only by test recorders, which have no connection to time out.
 					_ = http.NewResponseController(sw).SetReadDeadline(time.Now().Add(importTimeout))
@@ -205,6 +216,8 @@ func (s *Server) audit(next http.Handler) http.Handler {
 				if tooBig := (*http.MaxBytesError)(nil); errors.As(err, &tooBig) {
 					status, msg = http.StatusRequestEntityTooLarge, "That upload or form is too large."
 				}
+				// Anyone can send a broken sign-in; it tried nothing and must not grow the log.
+				rec.Skip = u == nil
 				s.fail(sw, r, status, msg)
 				done = true
 				return
@@ -213,6 +226,34 @@ func (s *Server) audit(next http.Handler) http.Handler {
 		next.ServeHTTP(sw, r)
 		done = true
 	})
+}
+
+// maxLargeRequests is how many bodies over maxFormBytes the server handles at once; each user
+// gets one, so that a single account cannot hold them all.
+const maxLargeRequests = 3
+
+type largeRequests struct {
+	mu   sync.Mutex
+	busy map[string]bool // user IDs with a large request in flight
+}
+
+func (l *largeRequests) take(userID string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.busy[userID] || len(l.busy) >= maxLargeRequests {
+		return false
+	}
+	if l.busy == nil {
+		l.busy = map[string]bool{}
+	}
+	l.busy[userID] = true
+	return true
+}
+
+func (l *largeRequests) release(userID string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.busy, userID)
 }
 
 func auditParseForm(r *http.Request) error {

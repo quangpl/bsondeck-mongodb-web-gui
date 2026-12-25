@@ -219,9 +219,6 @@ func (s *Server) handleCreateView(w http.ResponseWriter, r *http.Request) {
 		s.flashRedirect(w, r, back, "error", "Choose a source collection for the view.")
 		return
 	}
-	if !s.can(w, r, auth.ActCreateCollection, db, name) || !s.can(w, r, auth.ActFind, db, source) {
-		return
-	}
 	a := auditFrom(r)
 	a.Target = name
 	p, err := explorer.ParseArray(pipeline)
@@ -242,34 +239,15 @@ func (s *Server) handleCreateView(w http.ResponseWriter, r *http.Request) {
 
 type viewEditData struct {
 	Source, Pipeline, Error string
-	Sources                 []string // collections the user may read
+	Sources                 []string // the other collections of the database
 }
 
-// canEditView reports whether the user may change the view name, currently reading source.
-func (s *Server) canEditView(r *http.Request, db, name, source string) bool {
-	u, conn := s.user(r), s.connID(r)
-	return u.Can(auth.ActCreateCollection, conn, db, "") && u.Can(auth.ActCreateCollection, conn, db, name) &&
-		u.Can(auth.ActFind, conn, db, source)
-}
-
-// loadView enforces the privileges to edit the requested view and returns its definition.
-// UpdateView only checks what the new definition reads, so everything else is checked here.
+// loadView returns the definition of the requested view. Views are the administrator's alone:
+// one keeps reading its source with the connection's account, whatever grants change later.
 func (s *Server) loadView(w http.ResponseWriter, r *http.Request) (source, pipeline string, ok bool) {
-	db, name := r.PathValue("db"), r.PathValue("coll")
-	if !s.can(w, r, auth.ActCreateCollection, db, "") || !s.can(w, r, auth.ActCreateCollection, db, name) {
-		return "", "", false
-	}
-	source, pipeline, err := s.exp(r).ViewDefinition(r.Context(), db, name)
+	source, pipeline, err := s.exp(r).ViewDefinition(r.Context(), r.PathValue("db"), r.PathValue("coll"))
 	if err != nil {
 		s.serverError(w, r, err)
-		return "", "", false
-	}
-	if u, conn := s.user(r), s.connID(r); !u.CanSeeCollection(conn, db, source) {
-		// The usual message would name a collection the user must not learn about.
-		s.fail(w, r, http.StatusForbidden, "Your account can't read the source collection of this view.")
-		return "", "", false
-	}
-	if !s.can(w, r, auth.ActFind, db, source) {
 		return "", "", false
 	}
 	return source, pipeline, true
@@ -282,14 +260,13 @@ func (s *Server) renderViewEdit(w http.ResponseWriter, r *http.Request, status i
 		s.serverError(w, r, err)
 		return
 	}
-	u, conn := s.user(r), s.connID(r)
 	for _, c := range refs {
-		if c.Name != name && u.Can(auth.ActFind, conn, db, c.Name) {
+		if c.Name != name {
 			d.Sources = append(d.Sources, c.Name)
 		}
 	}
 	// Keep a source that no longer exists selected rather than silently switching to another one.
-	if d.Source != "" && !slices.Contains(d.Sources, d.Source) && u.Can(auth.ActFind, conn, db, d.Source) {
+	if d.Source != "" && !slices.Contains(d.Sources, d.Source) {
 		d.Sources = append(d.Sources, d.Source)
 	}
 	s.render(w, r, status, "view_edit", View{Title: name, Subtitle: "Change what this view reads and how it transforms it.", Crumbs: s.analysisCrumbs(r, "Edit view"), Data: d})
@@ -311,9 +288,6 @@ func (s *Server) handleUpdateView(w http.ResponseWriter, r *http.Request) {
 	db, name := r.PathValue("db"), r.PathValue("coll")
 	source := strings.TrimSpace(r.PostFormValue("source"))
 	pipeline := r.PostFormValue("pipeline")
-	if source != "" && !s.can(w, r, auth.ActFind, db, source) {
-		return
-	}
 	a := auditFrom(r)
 	a.Target, a.Before = name, browseViewJSON(oldSource, oldPipeline)
 	a.After = browseViewJSON(source, pipeline)

@@ -55,6 +55,7 @@ type Server struct {
 	pages    map[string]*template.Template
 	assetVer string
 	logins   throttle // failed password checks
+	large    largeRequests
 }
 
 type Crumb struct{ Label, URL string }
@@ -173,7 +174,7 @@ func (s *Server) Handler() http.Handler {
 	conn("GET", "/db/{db}/model", s.handleDataModel)
 	conn("POST", "/db/{db}/drop", s.handleDropDatabase)
 	conn("POST", "/db/{db}/collections", s.handleCreateCollection)
-	conn("POST", "/db/{db}/views", s.handleCreateView)
+	connAdmin("POST", "/db/{db}/views", s.handleCreateView)
 	conn("POST", "/db/{db}/c/{coll}/rename", s.handleRenameCollection)
 	conn("POST", "/db/{db}/c/{coll}/drop", s.handleDropCollection)
 
@@ -203,8 +204,8 @@ func (s *Server) Handler() http.Handler {
 	conn("POST", c+"/saved", s.handleSaveQuery)
 	conn("POST", c+"/saved/{sid}/delete", s.handleDeleteSavedQuery)
 	conn("POST", c+"/code", s.handleQueryCode)
-	conn("GET", c+"/view", s.handleEditView)
-	conn("POST", c+"/view", s.handleUpdateView)
+	connAdmin("GET", c+"/view", s.handleEditView)
+	connAdmin("POST", c+"/view", s.handleUpdateView)
 
 	connAdmin("GET", "/server", s.handleServer)
 	connAdmin("GET", "/ops", s.handleOps)

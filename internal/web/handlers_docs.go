@@ -234,7 +234,7 @@ func (s *Server) handleCollection(w http.ResponseWriter, r *http.Request) {
 	}
 	d.ExportURL = docsURL(cu+"/import", carry, "", "")
 	d.OptionsOpen = strings.TrimSpace(d.Q.Project+d.Q.Sort+d.Q.Collation+d.Q.Skip+d.Q.MaxTimeMS) != "" || (d.Q.Limit != "" && d.Q.Limit != "20")
-	d.CanEditView = base.IsView && s.canEditView(r, db, coll, base.Info.ViewOn)
+	d.CanEditView = base.IsView && s.user(r).IsAdmin()
 
 	q, err := docsParseQuery(v)
 	d.LimitValue = q.Limit
@@ -311,12 +311,18 @@ func (s *Server) handleNewDoc(w http.ResponseWriter, r *http.Request) {
 			s.serverError(w, r, err)
 			return
 		}
-		var body bson.D
-		if err := bson.Unmarshal(doc.Raw, &body); err != nil {
+		elems, err := doc.Raw.Elements()
+		if err != nil {
 			s.serverError(w, r, err)
 			return
 		}
-		body = slices.DeleteFunc(body, func(e bson.E) bool { return e.Key == "_id" })
+		// Values stay raw: decoding a whole document costs many times its size.
+		body := bson.D{}
+		for _, el := range elems {
+			if el.Key() != "_id" {
+				body = append(body, bson.E{Key: el.Key(), Value: el.Value()})
+			}
+		}
 		d.Input, d.CloneOf = explorer.ToJSON(body, true), doc.IDText
 	}
 	s.docsRenderDoc(w, r, http.StatusOK, d)

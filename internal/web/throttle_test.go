@@ -6,6 +6,34 @@ import (
 	"time"
 )
 
+func TestThrottleManyAddresses(t *testing.T) {
+	var th throttle
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i := range maxUserFailures {
+		th.take("admin", "2001:db8::"+strconv.Itoa(i+1), now)
+	}
+	if th.take("admin", "2001:db8::ffff:9", now) == 0 {
+		t.Error("addresses of one /64 are counted apart")
+	}
+	for i := range maxAccountFailures - maxUserFailures {
+		th.take("admin", "10.0.0."+strconv.Itoa(i), now)
+	}
+	// Over the account's limit an address that has not failed still gets one try.
+	if th.take("admin", "10.1.0.1", now) != 0 {
+		t.Error("new address locked out")
+	}
+	if th.take("admin", "10.1.0.1", now) == 0 {
+		t.Error("second try allowed over the account limit")
+	}
+
+	for i := range maxThrottleKeys {
+		th.take("u", "x"+strconv.Itoa(i), now)
+	}
+	if th.take("admin", "2001:db8::1", now) == 0 {
+		t.Error("a counter at its limit was evicted")
+	}
+}
+
 func TestThrottle(t *testing.T) {
 	var th throttle
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)

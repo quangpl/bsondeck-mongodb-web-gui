@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -94,6 +95,9 @@ func ParseArray(s string) (bson.A, error) {
 // checkJSON validates plain JSON syntax so users get a position-aware message.
 func checkJSON(js string) error {
 	if json.Valid([]byte(js)) {
+		if tooManyValues(js) {
+			return inputErrorf("Too many values in one input (over %d). Split it into smaller batches, or import one document per line.", maxJSONValues)
+		}
 		return nil
 	}
 	var raw json.RawMessage
@@ -113,6 +117,32 @@ func checkJSON(js string) error {
 		msg += " Check for trailing commas or unsupported values."
 	}
 	return &InputError{Msg: msg}
+}
+
+// maxJSONValues bounds one parsed input: a BSON tree of tiny values costs many times the size of
+// its text. A 16 MB document rarely holds this many.
+const maxJSONValues = 2_000_000
+
+// tooManyValues counts the members and elements of valid JSON before any of it is built.
+func tooManyValues(js string) bool {
+	n, quoted := 0, false
+	for i := 0; i < len(js); i++ {
+		switch c := js[i]; {
+		case quoted:
+			if c == '\\' {
+				i++
+			} else if c == '"' {
+				quoted = false
+			}
+		case c == '"':
+			quoted = true
+		case c == '{' || c == '[' || c == ',':
+			if n++; n > maxJSONValues {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func lineCol(s string, off int) (int, int) {
@@ -396,7 +426,8 @@ func parseShellDate(s string) (time.Time, error) {
 	return time.Time{}, errors.New("unrecognized date")
 }
 
-// ToJSON renders v as relaxed Extended JSON; indent uses two spaces.
+// ToJSON renders v as relaxed Extended JSON; indent uses two spaces. The result stays on one
+// line when indenting it would exceed indentMaxBytes.
 func ToJSON(v any, indent bool) string {
 	// Extended JSON only encodes documents at the top level, so wrap and unwrap.
 	b, err := bson.MarshalExtJSON(bson.D{{Key: "v", Value: v}}, false, false)
@@ -404,7 +435,7 @@ func ToJSON(v any, indent bool) string {
 		return fmt.Sprintf("<unable to encode: %v>", err)
 	}
 	b = b[len(`{"v":`) : len(b)-1]
-	if !indent {
+	if !indent || !indentFits(b, indentMaxBytes) {
 		return string(b)
 	}
 	var buf bytes.Buffer
@@ -412,6 +443,34 @@ func ToJSON(v any, indent bool) string {
 		return string(b)
 	}
 	return buf.String()
+}
+
+// indentFits reports whether indenting compact JSON b by two spaces stays within about limit bytes.
+func indentFits(b []byte, limit int) bool {
+	n, depth, quoted := len(b), 0, false
+	for i := 0; i < len(b) && n <= limit; i++ {
+		switch c := b[i]; {
+		case quoted:
+			if c == '\\' {
+				i++
+			} else if c == '"' {
+				quoted = false
+			}
+		case c == '"':
+			quoted = true
+		case c == '{' || c == '[':
+			depth++
+			n += 1 + 2*depth
+		case c == ',':
+			n += 1 + 2*depth
+		case c == '}' || c == ']':
+			depth--
+			n += 1 + 2*depth
+		case c == ':':
+			n++
+		}
+	}
+	return n <= limit
 }
 
 // EncodeID turns an _id value into a URL-safe path segment. Canonical Extended
@@ -427,7 +486,9 @@ func EncodeID(id any) string {
 // DecodeID is the inverse of EncodeID.
 func DecodeID(s string) (any, error) {
 	b, err := base64.RawURLEncoding.DecodeString(s)
-	if err != nil || len(b) == 0 {
+	// json.Valid also bounds the nesting: the driver limits it for objects only, and a URL of
+	// nested arrays would take gigabytes of stack.
+	if err != nil || !json.Valid(b) {
 		return nil, &InputError{Msg: "Invalid document id."}
 	}
 	var d bson.D
@@ -452,15 +513,20 @@ type Doc struct {
 const (
 	cellMaxRunes = 80
 	// Indentation can multiply the size of a deeply nested document many times over.
-	indentMaxBytes = 256 << 10
+	indentMaxBytes = 1 << 20 // of one indented result
+	indentPageSize = 8 << 20 // of the documents of one result; later ones stay on one line
 )
 
-// DocFrom prepares a raw document for display.
-func DocFrom(raw bson.Raw) Doc {
-	d := Doc{Raw: raw, JSON: ToJSON(raw, len(raw) <= indentMaxBytes), Cells: map[string]Cell{}}
-	if elems, err := raw.Elements(); err == nil {
+// DocFrom prepares a raw document for display, with a table cell for each of the columns.
+func DocFrom(raw bson.Raw, columns ...string) Doc { return docFrom(raw, true, columns) }
+
+func docFrom(raw bson.Raw, indent bool, columns []string) Doc {
+	d := Doc{Raw: raw, JSON: ToJSON(raw, indent), Cells: map[string]Cell{}}
+	if elems, err := raw.Elements(); err == nil && len(columns) > 0 {
 		for _, el := range elems {
-			d.Cells[el.Key()] = cellOf(el.Value())
+			if key := el.Key(); slices.Contains(columns, key) {
+				d.Cells[key] = cellOf(el.Value())
+			}
 		}
 	}
 	if id, err := raw.LookupErr("_id"); err == nil {

@@ -108,7 +108,7 @@ func (s *Server) handleAggregate(w http.ResponseWriter, r *http.Request) {
 		Limits:      aggLimits,
 		View:        "table",
 		Snippets:    aggSnippets,
-		CanSaveView: s.user(r).Can(auth.ActCreateCollection, s.connID(r), db, ""),
+		CanSaveView: s.user(r).IsAdmin(),
 	}
 	status := http.StatusOK
 	if r.Method == http.MethodPost {

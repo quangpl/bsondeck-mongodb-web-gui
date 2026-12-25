@@ -84,6 +84,46 @@ func TestPostBodyLimit(t *testing.T) {
 	}
 }
 
+func TestLargeRequestSlots(t *testing.T) {
+	var l largeRequests
+	for _, u := range []string{"a", "b", "c"} {
+		if !l.take(u) {
+			t.Fatalf("%s refused", u)
+		}
+	}
+	if l.take("d") {
+		t.Error("more than maxLargeRequests at once")
+	}
+	l.release("a")
+	if l.take("b") || !l.take("d") {
+		t.Error("want one per user, and a released slot free again")
+	}
+}
+
+func TestUnparsableSignInNotAudited(t *testing.T) {
+	store, err := auth.Open(filepath.Join(t.TempDir(), "mongoview.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	s, err := New(Config{}, store, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/login", "/logout"} {
+		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader("a=%zz"))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, r)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("%s: status %d", path, w.Code)
+		}
+	}
+	if _, n, err := store.ListAudit(auth.AuditFilter{}); err != nil || n != 0 {
+		t.Errorf("%d audit entries, err %v", n, err)
+	}
+}
+
 func TestClientIP(t *testing.T) {
 	for _, tc := range []struct {
 		trusted   bool

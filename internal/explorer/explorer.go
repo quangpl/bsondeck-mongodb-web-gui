@@ -152,11 +152,12 @@ func collInfoFromSpec(s mongo.CollectionSpecification) CollInfo {
 	ci := CollInfo{Name: s.Name, Type: s.Type, ReadOnly: s.ReadOnly}
 	o := s.Options
 	if len(o) > 5 { // 5 bytes = empty BSON document
-		ci.Options = ToJSON(o, true)
+		// Compact: a listing holds these for every collection, and no page shows them.
+		ci.Options = ToJSON(o, false)
 		ci.ViewOn = rawString(o, "viewOn")
 		ci.Capped, _ = o.Lookup("capped").BooleanOK()
 		if p, err := o.LookupErr("pipeline"); err == nil {
-			ci.Pipeline = ToJSON(p, true)
+			ci.Pipeline = ToJSON(p, false)
 		}
 	}
 	return ci

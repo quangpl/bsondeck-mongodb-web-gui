@@ -91,6 +91,8 @@ The admin defines **groups**. A group has a name and a list of grants. In each g
 | `dbAdmin` | Schema-level administration without data access: list collections, stats, create/drop/rename collections, manage indexes, edit validation rules. Cannot read or write documents. |
 | `dbOwner` | Everything in `readWrite` and `dbAdmin`, plus dropping the database. |
 
+Only the admin creates views and edits their pipelines, whatever the role: MongoDB runs a view with the connection's account, so it would keep showing its source after a grant is removed. Users query and drop views like collections.
+
 When creating or editing a user, the admin ticks the groups the user belongs to. A user's effective access is the **union** of the grants of all their groups: a user in one group with `read` on `sales` and another with `readWrite` on `sales.orders` can edit only `orders`.
 
 Deleting a group removes it from every user; deleting a connection removes its grants from every group.
@@ -133,8 +135,9 @@ The compiled stylesheet `internal/web/static/app.css` is committed and embedded 
 - Change the initial admin password immediately, and give users only the groups they need.
 - Treat the data directory as a secret: it contains connection strings with credentials. The Docker image runs as a non-root user and keeps the file at `0600`.
 - Prefer MongoDB accounts scoped to what each connection needs over a single all-powerful account.
-- Failed sign-ins are limited per username and client address. Behind a reverse proxy every client has the proxy's address, so one client's failures can block everyone: set `MONGOVIEW_TRUSTED_PROXY=true`, and have the proxy preserve the `Host` header. Leave it `false` when clients can reach MongoView directly, or they can forge their address.
+- Failed sign-ins are limited per username and client address (an IPv6 client is its /64). After 20 failures for one username from any addresses, each address gets one try per 5 minutes for it. Behind a reverse proxy every client has the proxy's address, so one client's failures can block everyone: set `MONGOVIEW_TRUSTED_PROXY=true`, and have the proxy preserve the `Host` header. Leave it `false` when clients can reach MongoView directly, or they can forge their address.
 - There is one admin and no second account that can reset its password: keep it somewhere safe.
+- Uploads over 1 MiB are handled one per user and three at a time, and one input may hold at most 2,000,000 values. Indented JSON over 1 MiB is shown and exported on one line.
 - State-changing requests are protected against cross-site request forgery via origin checks.
 - A strict Content Security Policy (`script-src 'self'`), `X-Frame-Options: DENY` and `nosniff` headers are sent on every response.
 - Session cookies are `HttpOnly` and `SameSite=Lax`.

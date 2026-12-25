@@ -79,7 +79,8 @@ func (e *Explorer) PreviewStages(ctx context.Context, db, coll, pipeline string,
 		for _, r := range raws {
 			budget -= len(r)
 		}
-		sp.Docs, sp.Columns = docsFrom(raws), Columns(raws, 12)
+		sp.Columns = Columns(raws, 12)
+		sp.Docs = docsFrom(raws, sp.Columns)
 		out = append(out, sp)
 	}
 	return out, nil

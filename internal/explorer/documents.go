@@ -187,10 +187,12 @@ func readRaws(ctx context.Context, cur *mongo.Cursor, limit, budget int) ([]bson
 	return out, false, cur.Err()
 }
 
-func docsFrom(raws []bson.Raw) []Doc {
+func docsFrom(raws []bson.Raw, columns []string) []Doc {
 	docs := make([]Doc, len(raws))
+	budget := indentPageSize
 	for i, r := range raws {
-		docs[i] = DocFrom(r)
+		docs[i] = docFrom(r, budget > 0, columns)
+		budget -= len(docs[i].JSON)
 	}
 	return docs
 }
@@ -221,9 +223,10 @@ func (e *Explorer) Find(ctx context.Context, db, coll string, q Query) (*Page, e
 		return nil, asInputErr(err)
 	}
 	n := int64(len(raws))
+	columns := Columns(raws, 12)
 	p := &Page{
-		Docs:     docsFrom(raws),
-		Columns:  Columns(raws, 12),
+		Docs:     docsFrom(raws, columns),
+		Columns:  columns,
 		Total:    max(total, q.Skip+n), // estimated counts can lag behind
 		Skip:     q.Skip,
 		Limit:    q.Limit,

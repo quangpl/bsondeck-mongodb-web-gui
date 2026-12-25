@@ -3,6 +3,7 @@ package explorer
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"errors"
 	"strconv"
 	"strings"
@@ -104,6 +105,27 @@ func TestSchemaFieldCap(t *testing.T) {
 	if len(acc.fields) != schemaMaxFields || !acc.truncated {
 		t.Errorf("%d fields, truncated %v", len(acc.fields), acc.truncated)
 	}
+}
+
+func TestInputSizeLimits(t *testing.T) {
+	_, err := ParseArray("[" + strings.Repeat("1,", maxJSONValues) + "1]")
+	wantInputErr(t, "values", err)
+	if _, err := ParseDoc(`{"s": "` + strings.Repeat(",[{", maxJSONValues) + `"}`); err != nil {
+		t.Errorf("text inside a string counted as values: %v", err)
+	}
+	nested := strings.Repeat("[", 20000) + strings.Repeat("]", 20000)
+	_, err = DecodeID(base64.RawURLEncoding.EncodeToString([]byte(`{"_id":` + nested + `}`)))
+	wantInputErr(t, "nested id", err)
+
+	deep, err := ParseDoc(`{"a":` + strings.Repeat("[", 5000) + strings.Repeat("1,", 1000) + "1" + strings.Repeat("]", 5000) + `}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ToJSON(deep, true); strings.Contains(got, "\n") {
+		t.Errorf("deeply nested value indented to %d bytes", len(got))
+	}
+	wide := "a\n" + strings.Repeat(",", csvMaxColumns) + "\n"
+	wantInputErr(t, "wide CSV record", importCSV(bufio.NewReader(strings.NewReader(wide)), &importer{ctx: context.Background()}))
 }
 
 // The explorer has no client, so reaching the server would panic.
