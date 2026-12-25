@@ -40,19 +40,19 @@
       format: num,
       head: (v) => { const t = sum(v); return t === null ? null : num(t) + ' ops/s'; },
       series: [
-        opSeries('query', 'Query', 'var(--mv-info)'),
-        opSeries('insert', 'Insert', 'var(--mv-accent)'),
-        opSeries('update', 'Update', 'var(--mv-warning)'),
-        opSeries('delete', 'Delete', 'var(--mv-danger)'),
-        opSeries('command', 'Command', 'var(--mv-fg)'),
-        opSeries('getmore', 'Get more', 'var(--mv-muted)', '5 4'),
+        opSeries('query', 'Query', 'var(--bd-info)'),
+        opSeries('insert', 'Insert', 'var(--bd-accent)'),
+        opSeries('update', 'Update', 'var(--bd-warning)'),
+        opSeries('delete', 'Delete', 'var(--bd-danger)'),
+        opSeries('command', 'Command', 'var(--bd-fg)'),
+        opSeries('getmore', 'Get more', 'var(--bd-muted)', '5 4'),
       ],
     },
     connections: {
       format: num,
       head: (v) => num(v[0]) + ' open',
       series: [
-        gauge('connCurrent', 'Open', 'var(--mv-accent)'),
+        gauge('connCurrent', 'Open', 'var(--bd-accent)'),
         // Legend only: the capacity is so large that drawing it would flatten the open line.
         { ...gauge('connAvailable', 'Available'), hidden: true },
       ],
@@ -62,8 +62,8 @@
       base: 1024,
       head: (v) => megabytes(v[0]),
       series: [
-        gauge('memResidentMB', 'Resident', 'var(--mv-accent)'),
-        gauge('memVirtualMB', 'Virtual', 'var(--mv-info)'),
+        gauge('memResidentMB', 'Resident', 'var(--bd-accent)'),
+        gauge('memVirtualMB', 'Virtual', 'var(--bd-info)'),
       ],
     },
     network: {
@@ -71,18 +71,18 @@
       base: 1024,
       head: (v) => { const t = sum(v); return t === null ? null : byteRate(t); },
       series: [
-        { label: 'In', color: 'var(--mv-info)', get: (m, rate) => rate('netIn') },
-        { label: 'Out', color: 'var(--mv-accent)', get: (m, rate) => rate('netOut') },
+        { label: 'In', color: 'var(--bd-info)', get: (m, rate) => rate('netIn') },
+        { label: 'Out', color: 'var(--bd-accent)', get: (m, rate) => rate('netOut') },
       ],
     },
     clients: {
       format: num,
       head: (v) => num(v[0] + v[1]) + ' active · ' + num(v[2] + v[3]) + ' queued',
       series: [
-        gauge('activeReaders', 'Active reads', 'var(--mv-info)'),
-        gauge('activeWriters', 'Active writes', 'var(--mv-accent)'),
-        gauge('queuedReaders', 'Queued reads', 'var(--mv-warning)'),
-        gauge('queuedWriters', 'Queued writes', 'var(--mv-danger)'),
+        gauge('activeReaders', 'Active reads', 'var(--bd-info)'),
+        gauge('activeWriters', 'Active writes', 'var(--bd-accent)'),
+        gauge('queuedReaders', 'Queued reads', 'var(--bd-warning)'),
+        gauge('queuedWriters', 'Queued writes', 'var(--bd-danger)'),
       ],
     },
   };
@@ -288,7 +288,7 @@
         timer = setTimeout(poll, POLL_MS);
       }
     } catch {
-      if (inflight === request) fail('Cannot reach MongoView. Check your network and that the server is running.', false);
+      if (inflight === request) fail('Cannot reach BsonDeck. Check your network and that the server is running.', false);
     } finally {
       clearTimeout(timeout);
       if (inflight === request) inflight = null;

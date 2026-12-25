@@ -14,8 +14,8 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/mongo"
 
-	"github.com/quangpl/mongoview/internal/auth"
-	"github.com/quangpl/mongoview/internal/explorer"
+	"github.com/quangpl/bsondeck-mongodb-web-gui/internal/auth"
+	"github.com/quangpl/bsondeck-mongodb-web-gui/internal/explorer"
 )
 
 // ---- home ----
@@ -94,7 +94,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	}
 	sub := "Pick a connection to browse its databases."
 	if d.Admin {
-		sub = "Every MongoDB deployment configured in MongoView. Users only see connections their groups grant."
+		sub = "Every MongoDB deployment configured in BsonDeck. Users only see connections their groups grant."
 	}
 	s.render(w, r, http.StatusOK, "home", View{Title: "Connections", Subtitle: sub, Data: d})
 }

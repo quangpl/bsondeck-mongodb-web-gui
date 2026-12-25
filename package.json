@@ -1,5 +1,5 @@
 {
-  "name": "mongoview",
+  "name": "bsondeck",
   "private": true,
   "scripts": {
     "build:css": "tailwindcss -i web/tailwind/input.css -o internal/web/static/app.css --minify",

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/quangpl/mongoview/internal/auth"
+	"github.com/quangpl/bsondeck-mongodb-web-gui/internal/auth"
 )
 
 const (

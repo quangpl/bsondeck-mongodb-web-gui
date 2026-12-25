@@ -57,7 +57,7 @@
     {{if $d.Rows}}
     {{template "logsTable" $d.Rows}}
     {{else}}
-    <div class="card-body">{{template "empty" (dict "Title" "No entries" "Text" (or (and $d.Filtered "Nothing matches these filters. Clear them to see everything.") "Activity appears here as people use MongoView.") "Icon" "clock")}}</div>
+    <div class="card-body">{{template "empty" (dict "Title" "No entries" "Text" (or (and $d.Filtered "Nothing matches these filters. Clear them to see everything.") "Activity appears here as people use BsonDeck.") "Icon" "clock")}}</div>
     {{end}}
     {{if gt $d.Pages 1}}
     <nav class="flex items-center justify-between gap-3 border-t border-border px-5 py-4 sm:px-6" aria-label="Pagination">

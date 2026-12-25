@@ -10,8 +10,8 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 
-	"github.com/quangpl/mongoview/internal/auth"
-	"github.com/quangpl/mongoview/internal/explorer"
+	"github.com/quangpl/bsondeck-mongodb-web-gui/internal/auth"
+	"github.com/quangpl/bsondeck-mongodb-web-gui/internal/explorer"
 )
 
 type dashboardData struct {

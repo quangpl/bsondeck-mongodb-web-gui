@@ -1,4 +1,4 @@
-// Package config loads MongoView settings from environment variables.
+// Package config loads BsonDeck settings from environment variables.
 package config
 
 import (
@@ -24,25 +24,25 @@ type Config struct {
 
 func Load() (Config, error) {
 	c := Config{
-		Addr:          env("MONGOVIEW_ADDR", ":8080"),
-		DataDir:       env("MONGOVIEW_DATA_DIR", "data"),
-		AdminUser:     env("MONGOVIEW_ADMIN_USER", "admin"),
-		AdminPassword: os.Getenv("MONGOVIEW_ADMIN_PASSWORD"),
+		Addr:          env("BSONDECK_ADDR", ":8080"),
+		DataDir:       env("BSONDECK_DATA_DIR", "data"),
+		AdminUser:     env("BSONDECK_ADMIN_USER", "admin"),
+		AdminPassword: os.Getenv("BSONDECK_ADMIN_PASSWORD"),
 		SeedURI:       env("MONGO_URI", ""),
 	}
-	ttl, err := time.ParseDuration(env("MONGOVIEW_SESSION_TTL", "24h"))
+	ttl, err := time.ParseDuration(env("BSONDECK_SESSION_TTL", "24h"))
 	if err != nil {
-		return c, fmt.Errorf("MONGOVIEW_SESSION_TTL: %w", err)
+		return c, fmt.Errorf("BSONDECK_SESSION_TTL: %w", err)
 	}
 	if ttl < time.Minute {
-		return c, fmt.Errorf("MONGOVIEW_SESSION_TTL: must be at least 1m, got %s", ttl)
+		return c, fmt.Errorf("BSONDECK_SESSION_TTL: must be at least 1m, got %s", ttl)
 	}
 	c.SessionTTL = ttl
-	if c.SecureCookies, err = strconv.ParseBool(env("MONGOVIEW_SECURE_COOKIES", "false")); err != nil {
-		return c, fmt.Errorf("MONGOVIEW_SECURE_COOKIES: expected true or false: %w", err)
+	if c.SecureCookies, err = strconv.ParseBool(env("BSONDECK_SECURE_COOKIES", "false")); err != nil {
+		return c, fmt.Errorf("BSONDECK_SECURE_COOKIES: expected true or false: %w", err)
 	}
-	if c.TrustedProxy, err = strconv.ParseBool(env("MONGOVIEW_TRUSTED_PROXY", "false")); err != nil {
-		return c, fmt.Errorf("MONGOVIEW_TRUSTED_PROXY: expected true or false: %w", err)
+	if c.TrustedProxy, err = strconv.ParseBool(env("BSONDECK_TRUSTED_PROXY", "false")); err != nil {
+		return c, fmt.Errorf("BSONDECK_TRUSTED_PROXY: expected true or false: %w", err)
 	}
 	return c, nil
 }

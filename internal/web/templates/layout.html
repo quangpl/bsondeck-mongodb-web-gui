@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>{{if .Title}}{{.Title}} · {{end}}MongoView</title>
+  <title>{{if .Title}}{{.Title}} · {{end}}BsonDeck</title>
   <link rel="icon" href="/static/favicon.svg?v={{.AssetVer}}" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,7 +23,7 @@
 
   <aside data-sidebar class="fixed inset-y-0 left-0 z-50 flex w-[280px] -translate-x-full flex-col border-r border-border bg-surface transition-[translate,width] duration-300 ease-[cubic-bezier(.16,1,.3,1)] lg:translate-x-0 lg:collapsed:w-20" aria-label="Sidebar">
     <div class="flex h-16 shrink-0 items-center justify-between gap-2 px-5 lg:collapsed:justify-center lg:collapsed:px-0">
-      <a href="/" class="flex min-w-0 items-center gap-3 text-[17px] font-semibold tracking-tight" title="MongoView">{{template "logo"}}<span class="truncate lg:collapsed:hidden">MongoView</span></a>
+      <a href="/" class="flex min-w-0 items-center gap-3 text-[17px] font-semibold tracking-tight" title="BsonDeck">{{template "logo"}}<span class="truncate lg:collapsed:hidden">BsonDeck</span></a>
       <button type="button" class="btn btn-ghost btn-icon lg:hidden" data-sidebar-toggle aria-label="Close menu">{{template "icon" "x"}}</button>
     </div>
 
@@ -101,7 +101,7 @@
     </nav>
 
     <div class="flex shrink-0 items-center justify-between border-t border-border px-5 py-3.5 text-xs text-faint lg:collapsed:justify-center lg:collapsed:px-0">
-      <span class="lg:collapsed:hidden">MongoView</span><span class="font-mono" title="Version">{{.Version}}</span>
+      <span class="lg:collapsed:hidden">BsonDeck</span><span class="font-mono" title="Version">{{.Version}}</span>
     </div>
   </aside>
 

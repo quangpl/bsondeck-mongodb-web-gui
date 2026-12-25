@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MongoDB Web GUI, Self-Hosted with Docker | BsonDeck</title>
+<meta name="description" content="Self-hosted web GUI for MongoDB: browse, query and edit from any browser, with per-user permissions and an audit log. Run it with Docker Compose.">
+<link rel="canonical" href="https://quangpl.github.io/bsondeck-mongodb-web-gui/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="BsonDeck">
+<meta property="og:title" content="MongoDB Web GUI, Self-Hosted with Docker | BsonDeck">
+<meta property="og:description" content="Self-hosted web GUI for MongoDB: browse, query and edit from any browser, with per-user permissions and an audit log. Run it with Docker Compose.">
+<meta property="og:url" content="https://quangpl.github.io/bsondeck-mongodb-web-gui/">
+<meta property="og:image" content="https://quangpl.github.io/bsondeck-mongodb-web-gui/social.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="style.css">
+<script src="site.js" defer></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebSite", "name": "BsonDeck", "url": "https://quangpl.github.io/bsondeck-mongodb-web-gui/"}, {"@type": "SoftwareApplication", "name": "BsonDeck", "description": "Self-hosted web GUI for MongoDB with per-user permissions and an audit log.", "applicationCategory": "DeveloperApplication", "operatingSystem": "Linux, Docker", "url": "https://quangpl.github.io/bsondeck-mongodb-web-gui/", "screenshot": "https://quangpl.github.io/bsondeck-mongodb-web-gui/img/documents.png", "sameAs": "https://github.com/quangpl/bsondeck-mongodb-web-gui"}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><nav class="wrap" aria-label="Main">
+<a class="brand" href="./"><img src="favicon.svg" alt="" width="28" height="28">BsonDeck</a>
+<button class="btn small menu" type="button" aria-expanded="false" aria-controls="links">Menu</button>
+<ul class="links" id="links">
+<li><a href="#features">Features</a></li>
+<li><a href="#install">Quick start</a></li>
+<li><a href="mongodb-compass-web-alternative/">Compass alternative</a></li>
+<li><a href="mongo-express-alternative/">mongo-express alternative</a></li>
+</ul>
+<a class="btn small star" href="https://github.com/quangpl/bsondeck-mongodb-web-gui" aria-label="Star BsonDeck on GitHub"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/></svg><span>Star<span class="long"> on GitHub</span></span></a>
+</nav></header>
+
+<main id="main">
+<section class="hero">
+<div class="wrap">
+<h1>MongoDB web GUI for teams</h1>
+<p class="lead">BsonDeck is a self-hosted MongoDB web UI. Run it next to your database with Docker, then browse, query and edit from any web browser. Nothing to install on laptops, and no database password to hand around.</p>
+<div class="actions">
+<a class="btn primary" href="#install">Run it with Docker</a>
+<a class="btn" href="https://github.com/quangpl/bsondeck-mongodb-web-gui">View on GitHub</a>
+</div>
+<p class="fact">Free and open source (MIT). One Go binary in a Docker image.</p>
+<div class="window">
+<div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>localhost:8080</span></div>
+<picture>
+<source srcset="img/dashboard-dark.png" media="(prefers-color-scheme: dark)">
+<img src="img/documents.png" alt="BsonDeck MongoDB web GUI in the browser, with the database sidebar and a connection open" width="1800" height="1125" fetchpriority="high">
+</picture>
+</div>
+</div>
+</section>
+
+<section class="section alt" id="features">
+<div class="wrap">
+<h2>A MongoDB GUI your whole team can open</h2>
+<p class="lead">Everyone signs in with their own account and sees only what their groups grant. You can see afterwards who changed what.</p>
+<div class="grid">
+<a class="card" href="img/permissions.png">
+<div><h3>Accounts and groups</h3><p>Grant <code>read</code>, <code>readWrite</code>, <code>dbAdmin</code> or <code>dbOwner</code> on a connection, a database or one collection.</p></div>
+<span class="crop"><img src="img/permissions.png" alt="BsonDeck group permissions for MongoDB databases and collections" width="1800" height="1125" loading="lazy"></span>
+</a>
+<a class="card" href="img/audit-logs.png">
+<div><h3>Audit log</h3><p>Sign-ins, refused access, changes, exports and shell commands, with before and after values.</p></div>
+<span class="crop"><img src="img/audit-logs.png" alt="BsonDeck audit log listing who did what and when" width="1800" height="1125" loading="lazy"></span>
+</a>
+</div>
+<ol class="flow" aria-label="How a request reaches your database">
+<li><strong>Your team's browsers</strong><span>A BsonDeck account each. Users never see the connection string.</span></li>
+<li class="wire" aria-hidden="true"></li>
+<li class="core"><strong>BsonDeck on your server</strong><span>Checks permissions and records changes. One Go binary in a distroless image; its own data is one SQLite file.</span></li>
+<li class="wire" aria-hidden="true"></li>
+<li><strong>Your MongoDB</strong><span>One or many connections. Connections stay on the server.</span></li>
+</ol>
+</div>
+</section>
+
+<section class="section">
+<div class="wrap">
+<h2>Everyday MongoDB tools in the browser</h2>
+<p class="lead">Query, build pipelines, read the shape of your data and watch the server, without opening a desktop app.</p>
+<div class="grid">
+<a class="card" href="img/aggregation.png">
+<div><h3>Aggregation builder</h3><p>A preview after every stage, stage snippets, saved pipelines and views.</p></div>
+<span class="crop"><img src="img/aggregation.png" alt="MongoDB aggregation pipeline builder with stage preview in the browser" width="1800" height="1125" loading="lazy"></span>
+</a>
+<a class="card" href="img/data-model.png">
+<div><h3>Data model diagram</h3><p>Entities with inferred references, exportable as SVG, PNG or Mermaid.</p></div>
+<span class="crop"><img src="img/data-model.png" alt="MongoDB data model diagram generated in BsonDeck" width="1800" height="1125" loading="lazy" style="--x:560;--y:360;--w:1090"></span>
+</a>
+<a class="card" href="img/schema.png">
+<div><h3>Schema analysis</h3><p>Field types, frequency and examples. Copy a JSON Schema or generate validation rules.</p></div>
+<span class="crop"><img src="img/schema.png" alt="MongoDB schema analysis in the BsonDeck web interface" width="1800" height="1125" loading="lazy"></span>
+</a>
+<a class="card" href="img/performance.png">
+<div><h3>Live performance</h3><p>Operations, connections and memory charts, plus server status for the admin.</p></div>
+<span class="crop"><img src="img/performance.png" alt="Live MongoDB performance charts in BsonDeck" width="1800" height="1125" loading="lazy" style="--y:112"></span>
+</a>
+</div>
+<ul class="more">
+<li><strong>Documents</strong>Table and JSON views, Extended JSON editing, bulk update and delete.</li>
+<li><strong>Indexes and rules</strong>Explain plans, indexes and <code>$jsonSchema</code> validation rules.</li>
+<li><strong>Import and export</strong>JSON, NDJSON and CSV. Turn a query into Shell, Node.js, Python, Java, C# or Go code.</li>
+<li><strong>For the admin</strong>Current operations with kill, and a command shell.</li>
+</ul>
+</div>
+</section>
+
+<section class="section alt">
+<div class="wrap">
+<h2>See BsonDeck in use</h2>
+<p class="lead">Under a minute: connections, a query, an aggregation, the data model, performance charts and the logs.</p>
+<video controls preload="none" playsinline poster="img/documents.png" width="1440" height="900" aria-label="Screen recording of BsonDeck">
+<source src="demo.mp4" type="video/mp4">
+</video>
+</div>
+</section>
+
+<section class="section" id="install">
+<div class="wrap split">
+<div>
+<h2>Run the MongoDB web GUI with Docker Compose</h2>
+<p class="lead">You need Docker with Compose. This starts BsonDeck and an example MongoDB with sample data.</p>
+<ol class="steps">
+<li>Run the three commands, with your own password of at least 8 characters.</li>
+<li>Open <code>http://localhost:8080</code> and sign in as <code>admin</code>.</li>
+<li>Open the <code>Default</code> connection. It is already there, with sample data to query.</li>
+</ol>
+</div>
+<div>
+<div class="term">
+<div class="head"><span>Try it</span><button class="copy" type="button" hidden>Copy</button></div>
+<pre><code><span class="line">git clone https://github.com/quangpl/bsondeck-mongodb-web-gui.git</span><span class="line">cd bsondeck-mongodb-web-gui</span><span class="line">BSONDECK_ADMIN_PASSWORD='choose-a-strong-password' docker compose up -d</span></code></pre>
+</div>
+<div class="term">
+<div class="head"><span>Or point it at your own MongoDB</span><button class="copy" type="button" hidden>Copy</button></div>
+<pre><code><span class="line">docker run -d --name bsondeck -p 127.0.0.1:8080:8080 \</span><span class="cont">-v bsondeck-data:/data \</span><span class="cont">-e BSONDECK_ADMIN_PASSWORD='choose-a-strong-password' \</span><span class="cont">-e MONGO_URI='mongodb://user:pass@db.example.com:27017/?authSource=admin' \</span><span class="cont">ghcr.io/quangpl/bsondeck-mongodb-web-gui:latest</span></code></pre>
+</div>
+<p class="note">Both publish the port on <code>127.0.0.1</code> only. With no password set, a random one is printed once in the container log.</p>
+<div class="warn">
+<h3>Before you expose it</h3>
+<p>BsonDeck stores connection strings in plaintext in its data directory. Serve it over HTTPS, protect that directory, and read the <a href="https://github.com/quangpl/bsondeck-mongodb-web-gui/blob/main/SECURITY.md">security notes</a>.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="section alt" id="compare">
+<div class="wrap">
+<h2>BsonDeck, mongo-express and MongoDB Compass</h2>
+<p class="lead">Three ways to work with MongoDB. Which one fits depends on who needs access.</p>
+<table>
+<thead><tr><td></td><th scope="col">BsonDeck</th><th scope="col">mongo-express</th><th scope="col">MongoDB Compass</th></tr></thead>
+<tbody>
+<tr><th scope="row">Runs as</th><td data-label="BsonDeck">Web server you host</td><td data-label="mongo-express">Web server you host</td><td data-label="MongoDB Compass">Desktop app on each computer</td></tr>
+<tr><th scope="row">Connections are added</th><td data-label="BsonDeck">In the browser</td><td data-label="mongo-express">In environment variables or a config file</td><td data-label="MongoDB Compass">In the app</td></tr>
+<tr><th scope="row">Sign-in</th><td data-label="BsonDeck">An account per person</td><td data-label="mongo-express">A shared web login, or OpenID Connect</td><td data-label="MongoDB Compass">Each person's MongoDB credentials</td></tr>
+<tr><th scope="row">Access per database and collection</th><td data-label="BsonDeck">Groups managed in the UI</td><td data-label="mongo-express">Database allow and deny lists</td><td data-label="MongoDB Compass">MongoDB's own roles</td></tr>
+<tr><th scope="row">Audit log in the tool</th><td data-label="BsonDeck">Yes</td><td data-label="mongo-express">Not listed in its README</td><td data-label="MongoDB Compass">No</td></tr>
+</tbody>
+</table>
+<p class="after">Choose mongo-express if you need OpenID Connect sign-in or GridFS; BsonDeck has neither. Choose Compass if you work alone and want MongoDB's official desktop client. Based on each project's documentation, December 2026.</p>
+<div class="actions">
+<a class="btn" href="mongodb-compass-web-alternative/">Compare with Compass</a>
+<a class="btn" href="mongo-express-alternative/">Compare with mongo-express</a>
+</div>
+</div>
+</section>
+
+<section class="close">
+<div class="wrap">
+<h2>Give your team one place to open MongoDB</h2>
+<p>Run it on your own server. If BsonDeck is useful to you, a star on GitHub helps others find it.</p>
+<div class="actions">
+<a class="btn primary" href="https://github.com/quangpl/bsondeck-mongodb-web-gui">Star BsonDeck on GitHub</a>
+<a class="btn" href="#install">Run it with Docker</a>
+</div>
+</div>
+</section>
+</main>
+
+<footer class="foot"><div class="wrap">
+<ul>
+<li><a href="https://github.com/quangpl/bsondeck-mongodb-web-gui">GitHub</a></li>
+<li><a href="https://github.com/quangpl/bsondeck-mongodb-web-gui/blob/main/docs/user-guide.md">User guide</a></li>
+<li><a href="https://github.com/quangpl/bsondeck-mongodb-web-gui/blob/main/SECURITY.md">Security</a></li>
+<li><a href="https://github.com/quangpl/bsondeck-mongodb-web-gui/blob/main/LICENSE">MIT license</a></li>
+<li><a href="mongodb-compass-web-alternative/">Compass alternative</a></li>
+<li><a href="mongo-express-alternative/">mongo-express alternative</a></li>
+</ul>
+<p>MongoDB, Compass and Atlas are trademarks of MongoDB, Inc. BsonDeck is an independent project and is not affiliated with or endorsed by MongoDB, Inc.</p>
+</div></footer>
+</body>
+</html>

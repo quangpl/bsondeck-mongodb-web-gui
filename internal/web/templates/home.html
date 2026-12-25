@@ -11,7 +11,7 @@
 {{$d := .Data}}
 {{if not $d.Cards}}
   {{if $d.Admin}}
-  {{template "empty" (dict "Title" "Add your first connection" "Text" "MongoView has no MongoDB connections yet. Add a connection string, test it, then grant it to a group so users can browse it." "Icon" "plug" "ActionURL" "/admin/connections/new" "ActionLabel" "Add connection")}}
+  {{template "empty" (dict "Title" "Add your first connection" "Text" "BsonDeck has no MongoDB connections yet. Add a connection string, test it, then grant it to a group so users can browse it." "Icon" "plug" "ActionURL" "/admin/connections/new" "ActionLabel" "Add connection")}}
   {{else}}
   {{template "empty" (dict "Title" "Nothing to open yet" "Text" "No connections have been shared with you yet. Ask the administrator to add you to a group." "Icon" "lock")}}
   {{end}}

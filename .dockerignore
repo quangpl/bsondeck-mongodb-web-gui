@@ -26,3 +26,7 @@ docker-compose.yml
 .roo
 .clinerules
 .ai
+docker
+docs
+site
+.github

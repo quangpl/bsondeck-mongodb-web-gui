@@ -215,7 +215,7 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("migrate %s: %w", path, err)
 	}
 	// Compared against when the user is unknown or disabled so login timing does not reveal which usernames exist.
-	h, err := bcrypt.GenerateFromPassword([]byte("mongoview-timing-equalizer"), bcrypt.DefaultCost)
+	h, err := bcrypt.GenerateFromPassword([]byte("bsondeck-timing-equalizer"), bcrypt.DefaultCost)
 	if err != nil {
 		db.Close()
 		return nil, err

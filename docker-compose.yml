@@ -1,32 +1,41 @@
 services:
-  mongoview:
+  bsondeck:
+    # `docker compose up -d` pulls the published image, or builds it from this
+    # checkout when the pull fails; add --build to always build from source.
+    image: ghcr.io/quangpl/bsondeck-mongodb-web-gui:latest
     build: .
     restart: unless-stopped
     ports:
       # Reachable from this machine only; put an HTTPS proxy in front to expose it.
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${BSONDECK_PORT:-8080}:8080"
     environment:
-      MONGOVIEW_ADMIN_USER: admin
-      # Empty: a random password is generated and printed once, see `docker compose logs mongoview`.
-      MONGOVIEW_ADMIN_PASSWORD: ${MONGOVIEW_ADMIN_PASSWORD:-}
+      BSONDECK_ADMIN_USER: admin
+      # Empty: a random password is generated and printed once, see `docker compose logs bsondeck`.
+      BSONDECK_ADMIN_PASSWORD: ${BSONDECK_ADMIN_PASSWORD:-}
+      # First run only: adds a connection named Default. Set MONGO_URI to your own
+      # server, or to an empty value to start with no connection.
+      MONGO_URI: ${MONGO_URI-mongodb://mongo:27017}
     volumes:
       # Users, groups, sessions and connection strings live here; back it up.
-      - mongoview-data:/data
+      - bsondeck-data:/data
 
-  # Example target. After signing in, go to Connections → Add connection
-  # and enter mongodb://mongo:27017
+  # Bundled MongoDB with sample data, to try BsonDeck with. It is not published to
+  # the host. To run only BsonDeck: docker compose up -d bsondeck
   mongo:
     image: mongo:8
     restart: unless-stopped
     volumes:
       - mongo-data:/data/db
+      # Runs only while mongo-data is empty.
+      - ./docker/seed.js:/docker-entrypoint-initdb.d/seed.js:ro
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      # Not localhost: the temporary server that loads the sample data listens there.
+      test: ["CMD-SHELL", "mongosh --quiet --host \"$$(hostname)\" --eval \"db.adminCommand('ping').ok\""]
       interval: 10s
       timeout: 5s
       retries: 10
       start_period: 20s
 
 volumes:
-  mongoview-data:
+  bsondeck-data:
   mongo-data:

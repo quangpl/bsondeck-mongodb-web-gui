@@ -1,4 +1,4 @@
-// Package web serves the MongoView HTML interface.
+// Package web serves the BsonDeck HTML interface.
 package web
 
 import (
@@ -27,16 +27,16 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/topology"
 
-	"github.com/quangpl/mongoview/internal/auth"
-	"github.com/quangpl/mongoview/internal/explorer"
+	"github.com/quangpl/bsondeck-mongodb-web-gui/internal/auth"
+	"github.com/quangpl/bsondeck-mongodb-web-gui/internal/explorer"
 )
 
 //go:embed templates static
 var assets embed.FS
 
 const (
-	sessionCookie = "mv_session"
-	flashCookie   = "mv_flash"
+	sessionCookie = "bd_session"
+	flashCookie   = "bd_flash"
 	maxBodyBytes  = 64 << 20
 	bodyTimeout   = time.Minute      // to receive a request body
 	importTimeout = 15 * time.Minute // for an authorized upload
@@ -699,7 +699,7 @@ func (s *Server) hideSource(r *http.Request, db string, ci *explorer.CollInfo) {
 	}
 }
 
-// sameOrigin reports whether a GET came from MongoView itself or was typed or bookmarked.
+// sameOrigin reports whether a GET came from BsonDeck itself or was typed or bookmarked.
 // CrossOriginProtection does not cover GET, so handlers that record something check this.
 func sameOrigin(r *http.Request) bool {
 	switch r.Header.Get("Sec-Fetch-Site") {

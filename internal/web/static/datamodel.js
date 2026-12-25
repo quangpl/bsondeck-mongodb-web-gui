@@ -214,7 +214,7 @@
   }
 
   // ---- remembered positions ----
-  const storeKey = 'mv-model:' + JSON.stringify([root.dataset.conn, root.dataset.db]);
+  const storeKey = 'bd-model:' + JSON.stringify([root.dataset.conn, root.dataset.db]);
 
   function savedPositions() {
     try {
@@ -309,7 +309,7 @@
     l.group = svgEl(lines, 'g', { fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5, 'stroke-linecap': 'round' });
     l.path = svgEl(l.group, 'path', {});
     l.dot = svgEl(l.group, 'circle', { r: 2.5, fill: 'currentColor' });
-    l.group.style.color = 'var(--mv-faint)';
+    l.group.style.color = 'var(--bd-faint)';
   }
 
   function draw() {
@@ -334,7 +334,7 @@
     }
     for (const l of links) {
       const on = mine.includes(l);
-      l.group.style.color = on ? 'var(--mv-accent)' : 'var(--mv-faint)';
+      l.group.style.color = on ? 'var(--bd-accent)' : 'var(--bd-faint)';
       l.group.style.opacity = mine.length && !on ? '0.15' : '';
       l.group.setAttribute('stroke-width', on ? 2 : 1.5);
       if (on) {
@@ -556,7 +556,7 @@
       arrange();
     }
     const style = getComputedStyle(document.documentElement);
-    const color = (name) => style.getPropertyValue('--mv-' + name).trim();
+    const color = (name) => style.getPropertyValue('--bd-' + name).trim();
     const b = bounds();
     const margin = 48 + 14 * links.reduce((max, l) => Math.max(max, l.lane + 1), 0);
     const width = Math.ceil(b.w + 2 * margin);

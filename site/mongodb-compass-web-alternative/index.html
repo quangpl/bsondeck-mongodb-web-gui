@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MongoDB Compass Web Alternative You Can Self-Host | BsonDeck</title>
+<meta name="description" content="Want MongoDB Compass in a browser? See what exists, and how the self-hosted web GUI BsonDeck compares with the Compass desktop app.">
+<link rel="canonical" href="https://quangpl.github.io/bsondeck-mongodb-web-gui/mongodb-compass-web-alternative/">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="BsonDeck">
+<meta property="og:title" content="MongoDB Compass Web Alternative You Can Self-Host | BsonDeck">
+<meta property="og:description" content="Want MongoDB Compass in a browser? See what exists, and how the self-hosted web GUI BsonDeck compares with the Compass desktop app.">
+<meta property="og:url" content="https://quangpl.github.io/bsondeck-mongodb-web-gui/mongodb-compass-web-alternative/">
+<meta property="og:image" content="https://quangpl.github.io/bsondeck-mongodb-web-gui/social.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="../style.css">
+<script src="../site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><nav class="wrap" aria-label="Main">
+<a class="brand" href="../"><img src="../favicon.svg" alt="" width="28" height="28">BsonDeck</a>
+<button class="btn small menu" type="button" aria-expanded="false" aria-controls="links">Menu</button>
+<ul class="links" id="links">
+<li><a href="../#features">Features</a></li>
+<li><a href="../#install">Quick start</a></li>
+<li><a href="../mongodb-compass-web-alternative/">Compass alternative</a></li>
+<li><a href="../mongo-express-alternative/">mongo-express alternative</a></li>
+</ul>
+<a class="btn small star" href="https://github.com/quangpl/bsondeck-mongodb-web-gui" aria-label="Star BsonDeck on GitHub"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/></svg><span>Star<span class="long"> on GitHub</span></span></a>
+</nav></header>
+
+<main id="main">
+<section class="hero page-head">
+<div class="wrap">
+<h1>A MongoDB Compass alternative that runs on the web</h1>
+<p class="lead">MongoDB ships Compass as a desktop app. If you want to work with a self-hosted MongoDB from a web browser, you need a web GUI that runs on a server. BsonDeck is one.</p>
+<div class="actions">
+<a class="btn primary" href="#install">Run it with Docker</a>
+<a class="btn" href="https://github.com/quangpl/bsondeck-mongodb-web-gui">View on GitHub</a>
+</div>
+</div>
+</section>
+<section class="section">
+<div class="wrap prose">
+<h2>Is there an official Compass web version?</h2>
+<p>Atlas, MongoDB's cloud service, includes a browser-based Data Explorer for Atlas clusters. For a server you run yourself, use a third-party web interface. BsonDeck is not Compass and does not reuse its code. If you specifically want the Compass interface in a browser, look at the community port <a href="https://github.com/haohanyang/compass-web">compass-web</a>.</p>
+</div>
+</section>
+<section class="section alt">
+<div class="wrap">
+<h2>Compass and BsonDeck compared</h2>
+<table>
+<thead><tr><td></td><th scope="col">BsonDeck</th><th scope="col">MongoDB Compass</th></tr></thead>
+<tbody>
+<tr><th scope="row">Runs as</th><td data-label="BsonDeck">Web server you host</td><td data-label="MongoDB Compass">Desktop app on each computer</td></tr>
+<tr><th scope="row">Who holds the database password</th><td data-label="BsonDeck">The server</td><td data-label="MongoDB Compass">Each person</td></tr>
+<tr><th scope="row">Permissions</th><td data-label="BsonDeck">Groups per connection, database or collection</td><td data-label="MongoDB Compass">MongoDB's own roles</td></tr>
+<tr><th scope="row">Audit log in the tool</th><td data-label="BsonDeck">Yes</td><td data-label="MongoDB Compass">No</td></tr>
+<tr><th scope="row">Made by</th><td data-label="BsonDeck">Independent project</td><td data-label="MongoDB Compass">MongoDB, Inc.</td></tr>
+</tbody>
+</table>
+<p class="after">Choose Compass if you work alone and want the official desktop client. Choose a web GUI if several people need access to the same databases, or the database is only reachable from a server network.</p>
+</div>
+</section>
+<section class="section">
+<div class="wrap">
+<img class="shot" src="../img/schema.png" alt="MongoDB schema analysis in the BsonDeck web interface" width="1800" height="1125" loading="lazy">
+</div>
+</section>
+<section class="section alt" id="install">
+<div class="wrap prose">
+<h2>Run it on your server</h2>
+<p>You need Docker with Compose. This starts BsonDeck and an example MongoDB.</p>
+<div class="term">
+<div class="head"><span>Try it</span><button class="copy" type="button" hidden>Copy</button></div>
+<pre><code><span class="line">git clone https://github.com/quangpl/bsondeck-mongodb-web-gui.git</span><span class="line">cd bsondeck-mongodb-web-gui</span><span class="line">BSONDECK_ADMIN_PASSWORD='choose-a-strong-password' docker compose up -d</span></code></pre>
+</div>
+<p>Open <code>http://localhost:8080</code> and sign in as <code>admin</code>. A connection named <code>Default</code> to the bundled MongoDB is already there, with sample data.</p>
+</div>
+</section>
+</main>
+
+<footer class="foot"><div class="wrap">
+<ul>
+<li><a href="https://github.com/quangpl/bsondeck-mongodb-web-gui">GitHub</a></li>
+<li><a href="https://github.com/quangpl/bsondeck-mongodb-web-gui/blob/main/docs/user-guide.md">User guide</a></li>
+<li><a href="https://github.com/quangpl/bsondeck-mongodb-web-gui/blob/main/SECURITY.md">Security</a></li>
+<li><a href="https://github.com/quangpl/bsondeck-mongodb-web-gui/blob/main/LICENSE">MIT license</a></li>
+<li><a href="../mongodb-compass-web-alternative/">Compass alternative</a></li>
+<li><a href="../mongo-express-alternative/">mongo-express alternative</a></li>
+</ul>
+<p>MongoDB, Compass and Atlas are trademarks of MongoDB, Inc. BsonDeck is an independent project and is not affiliated with or endorsed by MongoDB, Inc.</p>
+</div></footer>
+</body>
+</html>

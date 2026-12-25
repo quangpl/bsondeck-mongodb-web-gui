@@ -1,0 +1,36 @@
+# Publishes site/ to GitHub Pages. Manual run until the repository is public and
+# Settings -> Pages -> Source is set to "GitHub Actions".
+name: pages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Assemble
+        run: |
+          cp -r site _site
+          mkdir _site/img
+          cp docs/images/*.png _site/img/
+          cp docs/demo.mp4 _site/
+          cp internal/web/static/favicon.svg _site/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v5

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mongo-express Alternative with User Permissions | BsonDeck</title>
+<meta name="description" content="Compare mongo-express with BsonDeck, a self-hosted MongoDB web admin with an account per user, collection permissions and an audit log.">
+<link rel="canonical" href="https://quangpl.github.io/bsondeck-mongodb-web-gui/mongo-express-alternative/">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="BsonDeck">
+<meta property="og:title" content="mongo-express Alternative with User Permissions | BsonDeck">
+<meta property="og:description" content="Compare mongo-express with BsonDeck, a self-hosted MongoDB web admin with an account per user, collection permissions and an audit log.">
+<meta property="og:url" content="https://quangpl.github.io/bsondeck-mongodb-web-gui/mongo-express-alternative/">
+<meta property="og:image" content="https://quangpl.github.io/bsondeck-mongodb-web-gui/social.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="../style.css">
+<script src="../site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><nav class="wrap" aria-label="Main">
+<a class="brand" href="../"><img src="../favicon.svg" alt="" width="28" height="28">BsonDeck</a>
+<button class="btn small menu" type="button" aria-expanded="false" aria-controls="links">Menu</button>
+<ul class="links" id="links">
+<li><a href="../#features">Features</a></li>
+<li><a href="../#install">Quick start</a></li>
+<li><a href="../mongodb-compass-web-alternative/">Compass alternative</a></li>
+<li><a href="../mongo-express-alternative/">mongo-express alternative</a></li>
+</ul>
+<a class="btn small star" href="https://github.com/quangpl/bsondeck-mongodb-web-gui" aria-label="Star BsonDeck on GitHub"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/></svg><span>Star<span class="long"> on GitHub</span></span></a>
+</nav></header>
+
+<main id="main">
+<section class="hero page-head">
+<div class="wrap">
+<h1>A mongo-express alternative for teams</h1>
+<p class="lead"><a href="https://github.com/mongo-express/mongo-express">mongo-express</a> is the best known web admin for MongoDB. BsonDeck is an alternative for teams that need separate accounts, permissions down to a collection and a record of changes.</p>
+<div class="actions">
+<a class="btn primary" href="#install">Run it with Docker</a>
+<a class="btn" href="https://github.com/quangpl/bsondeck-mongodb-web-gui">View on GitHub</a>
+</div>
+</div>
+</section>
+<section class="section alt">
+<div class="wrap">
+<h2>mongo-express and BsonDeck compared</h2>
+<table>
+<thead><tr><td></td><th scope="col">BsonDeck</th><th scope="col">mongo-express</th></tr></thead>
+<tbody>
+<tr><th scope="row">Built with</th><td data-label="BsonDeck">Go, one binary</td><td data-label="mongo-express">Node.js</td></tr>
+<tr><th scope="row">Connections are added</th><td data-label="BsonDeck">In the browser</td><td data-label="mongo-express">In environment variables or a config file</td></tr>
+<tr><th scope="row">Sign-in</th><td data-label="BsonDeck">An account per person</td><td data-label="mongo-express">A shared web login, or OpenID Connect</td></tr>
+<tr><th scope="row">Access control</th><td data-label="BsonDeck">Groups per connection, database or collection</td><td data-label="mongo-express">Database allow and deny lists, read-only option</td></tr>
+<tr><th scope="row">Audit log</th><td data-label="BsonDeck">Yes</td><td data-label="mongo-express">Not listed in its README</td></tr>
+<tr><th scope="row">GridFS</th><td data-label="BsonDeck">No</td><td data-label="mongo-express">Yes</td></tr>
+</tbody>
+</table>
+<p class="after">Based on each project's documentation, December 2026. Keep mongo-express if you rely on OpenID Connect sign-in or GridFS.</p>
+</div>
+</section>
+<section class="section">
+<div class="wrap">
+<div class="prose">
+<h2>Switching from mongo-express</h2>
+<ol>
+<li>Start BsonDeck next to your existing setup, using the <a href="#install">commands below</a>.</li>
+<li>Under <strong>Connections</strong>, paste the string you use in <code>ME_CONFIG_MONGODB_URL</code> and test it.</li>
+<li>Create a group for each team and grant only the databases or collections it needs.</li>
+<li>Create an account for each person, then stop mongo-express.</li>
+</ol>
+</div>
+<img class="shot" src="../img/permissions.png" alt="BsonDeck group permissions for MongoDB databases and collections" width="1800" height="1125" loading="lazy">
+</div>
+</section>
+<section class="section alt" id="install">
+<div class="wrap prose">
+<h2>Install</h2>
+<p>You need Docker with Compose. This starts BsonDeck and an example MongoDB.</p>
+<div class="term">
+<div class="head"><span>Try it</span><button class="copy" type="button" hidden>Copy</button></div>
+<pre><code><span class="line">git clone https://github.com/quangpl/bsondeck-mongodb-web-gui.git</span><span class="line">cd bsondeck-mongodb-web-gui</span><span class="line">BSONDECK_ADMIN_PASSWORD='choose-a-strong-password' docker compose up -d</span></code></pre>
+</div>
+<p>Open <code>http://localhost:8080</code> and sign in as <code>admin</code>. A connection named <code>Default</code> to the bundled MongoDB is already there, with sample data.</p>
+</div>
+</section>
+</main>
+
+<footer class="foot"><div class="wrap">
+<ul>
+<li><a href="https://github.com/quangpl/bsondeck-mongodb-web-gui">GitHub</a></li>
+<li><a href="https://github.com/quangpl/bsondeck-mongodb-web-gui/blob/main/docs/user-guide.md">User guide</a></li>
+<li><a href="https://github.com/quangpl/bsondeck-mongodb-web-gui/blob/main/SECURITY.md">Security</a></li>
+<li><a href="https://github.com/quangpl/bsondeck-mongodb-web-gui/blob/main/LICENSE">MIT license</a></li>
+<li><a href="../mongodb-compass-web-alternative/">Compass alternative</a></li>
+<li><a href="../mongo-express-alternative/">mongo-express alternative</a></li>
+</ul>
+<p>MongoDB, Compass and Atlas are trademarks of MongoDB, Inc. BsonDeck is an independent project and is not affiliated with or endorsed by MongoDB, Inc.</p>
+</div></footer>
+</body>
+</html>

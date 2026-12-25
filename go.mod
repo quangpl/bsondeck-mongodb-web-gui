@@ -1,4 +1,4 @@
-module github.com/quangpl/mongoview
+module github.com/quangpl/bsondeck-mongodb-web-gui
 
 go 1.26.12
 

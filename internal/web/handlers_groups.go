@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/quangpl/mongoview/internal/auth"
+	"github.com/quangpl/bsondeck-mongodb-web-gui/internal/auth"
 )
 
 // groupAdmin is a defensive re-check of the middleware admin gate.

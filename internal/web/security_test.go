@@ -13,7 +13,7 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/mongo"
 
-	"github.com/quangpl/mongoview/internal/auth"
+	"github.com/quangpl/bsondeck-mongodb-web-gui/internal/auth"
 )
 
 func TestConnectionErrorsHideAddresses(t *testing.T) {
@@ -65,7 +65,7 @@ func TestRenameGains(t *testing.T) {
 }
 
 func TestPostBodyLimit(t *testing.T) {
-	store, err := auth.Open(filepath.Join(t.TempDir(), "mongoview.db"))
+	store, err := auth.Open(filepath.Join(t.TempDir(), "bsondeck.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestLargeRequestSlots(t *testing.T) {
 }
 
 func TestUnparsableSignInNotAudited(t *testing.T) {
-	store, err := auth.Open(filepath.Join(t.TempDir(), "mongoview.db"))
+	store, err := auth.Open(filepath.Join(t.TempDir(), "bsondeck.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

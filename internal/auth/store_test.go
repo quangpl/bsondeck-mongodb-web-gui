@@ -17,7 +17,7 @@ const testPassword = "correct-horse"
 
 func openTemp(t *testing.T) (*Store, string) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "sub", "mongoview.db")
+	path := filepath.Join(t.TempDir(), "sub", "bsondeck.db")
 	s, err := Open(path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -86,7 +86,7 @@ func TestPersistenceAndFileMode(t *testing.T) {
 }
 
 func TestOpenRejectsNonDatabaseFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "mongoview.db")
+	path := filepath.Join(t.TempDir(), "bsondeck.db")
 	if err := os.WriteFile(path, []byte(strings.Repeat("not a database ", 100)), 0o600); err != nil {
 		t.Fatal(err)
 	}

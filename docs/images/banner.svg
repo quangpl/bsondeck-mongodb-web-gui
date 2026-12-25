@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-label="BsonDeck: the MongoDB web GUI your whole team can open" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1.2" fill="#fafafa" fill-opacity="0.08"/>
+    </pattern>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#3fbf8a" stop-opacity="0.26"/>
+      <stop offset="1" stop-color="#3fbf8a" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="frame"><rect width="1280" height="360" rx="20"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1280" height="360" fill="#0c0c0e"/>
+    <rect width="1280" height="360" fill="url(#dots)"/>
+    <ellipse cx="1010" cy="180" rx="430" ry="300" fill="url(#glow)"/>
+
+    <!-- Wordmark -->
+    <g transform="translate(64 58)">
+      <rect width="64" height="64" rx="16" fill="#18181b" stroke="#27272a"/>
+      <g fill="none" stroke="#3fbf8a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" transform="translate(8 8) scale(2)">
+        <path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/>
+        <path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/>
+        <path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>
+      </g>
+      <text x="84" y="46" font-size="42" font-weight="700" letter-spacing="-1" fill="#fafafa">BsonDeck</text>
+    </g>
+
+    <g font-size="40" font-weight="700" letter-spacing="-0.8" fill="#fafafa">
+      <text x="64" y="194">The MongoDB web GUI</text>
+      <text x="64" y="242">your <tspan fill="#3fbf8a">whole team</tspan> can open</text>
+    </g>
+
+    <g font-size="17" fill="#d4d4d8">
+      <rect x="64" y="274" width="200" height="38" rx="19" fill="#18181b" stroke="#2f2f35"/>
+      <text x="164" y="299" text-anchor="middle">Per-user permissions</text>
+      <rect x="276" y="274" width="120" height="38" rx="19" fill="#18181b" stroke="#2f2f35"/>
+      <text x="336" y="299" text-anchor="middle">Audit log</text>
+      <rect x="408" y="274" width="180" height="38" rx="19" fill="#18181b" stroke="#2f2f35"/>
+      <text x="498" y="299" text-anchor="middle">Self-hosted, Docker</text>
+    </g>
+
+    <!-- Deck of collections -->
+    <g stroke="#2f2f35">
+      <rect x="806" y="40" width="394" height="240" rx="16" fill="#111114" stroke-opacity="0.55"/>
+      <rect x="778" y="62" width="422" height="244" rx="16" fill="#131316" stroke-opacity="0.8"/>
+      <rect x="748" y="86" width="452" height="236" rx="16" fill="#161619"/>
+    </g>
+    <path d="M748 134H1200" stroke="#2f2f35"/>
+    <g fill="#3f3f46">
+      <circle cx="774" cy="110" r="5"/><circle cx="792" cy="110" r="5"/><circle cx="810" cy="110" r="5"/>
+    </g>
+    <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16">
+      <text x="836" y="115" fill="#a1a1aa">shop.orders</text>
+      <g fill="#a1a1aa" xml:space="preserve">
+        <text x="776" y="167"><tspan fill="#71717a">filter</tspan>  { <tspan fill="#8ab4f8">"status"</tspan>: <tspan fill="#3fbf8a">"paid"</tspan> }</text>
+        <text x="776" y="209">{ <tspan fill="#8ab4f8">"number"</tspan>: <tspan fill="#3fbf8a">"ORD-10864"</tspan>,</text>
+        <text x="796" y="235"><tspan fill="#8ab4f8">"status"</tspan>: <tspan fill="#3fbf8a">"paid"</tspan>,</text>
+        <text x="796" y="261"><tspan fill="#8ab4f8">"items"</tspan>: [ <tspan fill="#71717a">2 documents</tspan> ],</text>
+        <text x="796" y="287"><tspan fill="#8ab4f8">"total"</tspan>: <tspan fill="#e2a752">659.98</tspan> }</text>
+      </g>
+    </g>
+    <rect x="1100" y="149" width="76" height="30" rx="8" fill="#3fbf8a"/>
+    <text x="1138" y="169" text-anchor="middle" font-size="14" font-weight="700" fill="#06180f">Find</text>
+  </g>
+</svg>

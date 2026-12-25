@@ -11,7 +11,7 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/mongo"
 
-	"github.com/quangpl/mongoview/internal/explorer"
+	"github.com/quangpl/bsondeck-mongodb-web-gui/internal/explorer"
 )
 
 const (

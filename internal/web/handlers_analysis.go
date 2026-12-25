@@ -11,8 +11,8 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 
-	"github.com/quangpl/mongoview/internal/auth"
-	"github.com/quangpl/mongoview/internal/explorer"
+	"github.com/quangpl/bsondeck-mongodb-web-gui/internal/auth"
+	"github.com/quangpl/bsondeck-mongodb-web-gui/internal/explorer"
 )
 
 // analysisColl loads the collection metadata every analysis page needs (view detection, counts).

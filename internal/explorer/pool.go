@@ -130,7 +130,7 @@ func Probe(ctx context.Context, uri string) (*ServerInfo, error) {
 }
 
 func connect(ctx context.Context, uri string, selectTimeout time.Duration) (*mongo.Client, error) {
-	client, err := mongo.Connect(options.Client().ApplyURI(uri).SetServerSelectionTimeout(selectTimeout).SetAppName("mongoview"))
+	client, err := mongo.Connect(options.Client().ApplyURI(uri).SetServerSelectionTimeout(selectTimeout).SetAppName("bsondeck"))
 	if err != nil {
 		return nil, err
 	}

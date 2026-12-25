@@ -17,8 +17,8 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 
-	"github.com/quangpl/mongoview/internal/auth"
-	"github.com/quangpl/mongoview/internal/explorer"
+	"github.com/quangpl/bsondeck-mongodb-web-gui/internal/auth"
+	"github.com/quangpl/bsondeck-mongodb-web-gui/internal/explorer"
 )
 
 // docsBase is embedded in every collection-scoped page's data.
@@ -618,7 +618,7 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 	if !sameOrigin(r) {
 		// Not an export and not the user's doing, so nothing is recorded under their name.
 		auditFrom(r).Skip = true
-		http.Error(w, "Start exports from MongoView.", http.StatusForbidden)
+		http.Error(w, "Start exports from BsonDeck.", http.StatusForbidden)
 		return
 	}
 	db, coll := r.PathValue("db"), r.PathValue("coll")

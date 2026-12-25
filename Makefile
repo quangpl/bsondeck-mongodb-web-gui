@@ -15,16 +15,16 @@ css-watch: node_modules
 	npm run watch:css
 
 build: css
-	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/mongoview ./cmd/mongoview
+	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/bsondeck ./cmd/bsondeck
 
 run:
-	MONGOVIEW_DATA_DIR=$(DATA_DIR) go run ./cmd/mongoview
+	BSONDECK_DATA_DIR=$(DATA_DIR) go run ./cmd/bsondeck
 
 test:
 	go test ./...
 
 docker:
-	docker build --build-arg VERSION=$(VERSION) -t mongoview:latest .
+	docker build --build-arg VERSION=$(VERSION) -t bsondeck:latest .
 
 up:
 	docker compose up -d --build

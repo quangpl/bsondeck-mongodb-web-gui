@@ -37,7 +37,7 @@
           {{end}}
           <input class="input font-mono" id="conn-uri" name="uri" type="text" {{if $f.IsNew}}required{{end}} autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="mongodb://user:password@db.example.com:27017/?authSource=admin">
           {{if $f.IsNew}}
-          <p class="hint">Starts with <code class="code">mongodb://</code> or <code class="code">mongodb+srv://</code>. Stored on this server; MongoView never shows the password again.{{if $f.Error}} Paste it again to retry.{{end}}</p>
+          <p class="hint">Starts with <code class="code">mongodb://</code> or <code class="code">mongodb+srv://</code>. Stored on this server; BsonDeck never shows the password again.{{if $f.Error}} Paste it again to retry.{{end}}</p>
           {{else}}
           <p class="hint">Leave blank to keep the current connection string.</p>
           {{end}}
@@ -69,7 +69,7 @@
       <div class="card-body flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p class="text-sm font-medium text-fg">Delete this connection</p>
-          <p class="hint mt-0.5">Removes it from MongoView{{if $f.Groups}} and from the permissions of {{$f.Groups}} {{if eq $f.Groups 1}}group{{else}}groups{{end}}{{end}}. Data in MongoDB is not touched.</p>
+          <p class="hint mt-0.5">Removes it from BsonDeck{{if $f.Groups}} and from the permissions of {{$f.Groups}} {{if eq $f.Groups 1}}group{{else}}groups{{end}}{{end}}. Data in MongoDB is not touched.</p>
         </div>
         <form method="post" action="/admin/connections/{{$f.ID}}/delete"
               data-confirm="Delete connection {{$f.Name}}?"
@@ -90,7 +90,7 @@
       <ol class="card-body grid gap-4 text-sm">
         <li class="flex gap-3">
           <span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-xs font-semibold text-accent">1</span>
-          <span class="text-muted"><span class="font-medium text-fg">Add the connection.</span> MongoView uses these credentials for every query, so give it the least privilege users need.</span>
+          <span class="text-muted"><span class="font-medium text-fg">Add the connection.</span> BsonDeck uses these credentials for every query, so give it the least privilege users need.</span>
         </li>
         <li class="flex gap-3">
           <span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-xs font-semibold text-accent">2</span>

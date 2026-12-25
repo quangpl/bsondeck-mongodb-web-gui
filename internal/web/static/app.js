@@ -1,10 +1,10 @@
-// MongoView UI behaviours. Loaded in <head> without defer so the theme and sidebar state are applied before
+// BsonDeck UI behaviours. Loaded in <head> without defer so the theme and sidebar state are applied before
 // first paint; everything else is wired with event delegation once the DOM is ready.
 (() => {
   'use strict';
 
   // ---- theme (runs immediately) ----
-  const THEME_KEY = 'mv-theme';
+  const THEME_KEY = 'bd-theme';
   const THEMES = ['light', 'dark', 'system'];
   const darkMedia = window.matchMedia('(prefers-color-scheme: dark)');
 
@@ -27,7 +27,7 @@
   darkMedia.addEventListener('change', applyTheme);
 
   // ---- desktop sidebar rail (runs immediately) ----
-  const RAIL_KEY = 'mv-sidebar';
+  const RAIL_KEY = 'bd-sidebar';
   try {
     if (localStorage.getItem(RAIL_KEY) === 'collapsed') document.documentElement.classList.add('sidebar-collapsed');
   } catch { /* storage unavailable */ }
@@ -210,8 +210,8 @@
       '<h2 class="text-base font-semibold tracking-tight" data-c-title></h2>' +
       '<p class="mt-2 text-sm text-muted" data-c-sub></p>' +
       '<div class="mt-5" data-c-wrap>' +
-      '<label class="label" for="mv-confirm-input">Type <code class="code rounded bg-bg-subtle px-1 py-0.5 break-all" data-c-name></code> to confirm</label>' +
-      '<input id="mv-confirm-input" class="input font-mono" autocomplete="off" spellcheck="false" data-c-input>' +
+      '<label class="label" for="bd-confirm-input">Type <code class="code rounded bg-bg-subtle px-1 py-0.5 break-all" data-c-name></code> to confirm</label>' +
+      '<input id="bd-confirm-input" class="input font-mono" autocomplete="off" spellcheck="false" data-c-input>' +
       '</div></div>' +
       '<div class="flex justify-end gap-2 rounded-b-2xl border-t border-border bg-bg-subtle px-6 py-4">' +
       '<button type="button" class="btn btn-secondary" data-c-cancel>Cancel</button>' +
@@ -428,7 +428,7 @@
     let list = input.list;
     if (!list) {
       list = document.createElement('datalist');
-      list.id = 'mv-dbs-' + ++datalistSeq;
+      list.id = 'bd-dbs-' + ++datalistSeq;
       input.after(list);
       input.setAttribute('list', list.id);
     }
@@ -534,7 +534,7 @@
         showTestResult(box, false, 'Connection failed', (data && data.error) || 'The server answered with HTTP ' + res.status + '.');
       }
     } catch {
-      showTestResult(box, false, 'Connection test could not run', 'MongoView did not respond. Check that the server is running.');
+      showTestResult(box, false, 'Connection test could not run', 'BsonDeck did not respond. Check that the server is running.');
     } finally {
       btn.removeAttribute('aria-busy');
       btn.disabled = false;

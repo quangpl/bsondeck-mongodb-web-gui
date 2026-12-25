@@ -1,0 +1,38 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Security problem? Do not file it here, use [private reporting](https://github.com/quangpl/bsondeck-mongodb-web-gui/security).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Include what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: BsonDeck version
+      description: Image tag or commit, shown at the bottom of the sidebar.
+    validations:
+      required: true
+  - type: input
+    id: mongodb
+    attributes:
+      label: MongoDB version and topology
+      placeholder: "8.0, replica set, Atlas"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: "`docker compose logs bsondeck`. Remove passwords, connection strings and private data."
+      render: text

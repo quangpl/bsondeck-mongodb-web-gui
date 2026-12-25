@@ -5,7 +5,7 @@
 {{define "content"}}
 {{$d := .Data}}
 {{if not $d.Rows}}
-{{template "empty" (dict "Title" "No connections yet" "Text" "Add a MongoDB connection string. MongoView keeps it in its local data file and connects only when someone opens the connection." "Icon" "plug" "ActionURL" "/admin/connections/new" "ActionLabel" "Add connection")}}
+{{template "empty" (dict "Title" "No connections yet" "Text" "Add a MongoDB connection string. BsonDeck keeps it in its local data file and connects only when someone opens the connection." "Icon" "plug" "ActionURL" "/admin/connections/new" "ActionLabel" "Add connection")}}
 {{else}}
 <section class="card overflow-hidden">
   <div class="card-header">

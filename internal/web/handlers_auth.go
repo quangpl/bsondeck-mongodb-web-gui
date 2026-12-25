@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/quangpl/mongoview/internal/auth"
+	"github.com/quangpl/bsondeck-mongodb-web-gui/internal/auth"
 )
 
 // handleHealth reports process liveness only; MongoDB connections are per-request and may legitimately be down.

@@ -1,4 +1,4 @@
-// Command mongoview serves the MongoView web GUI for MongoDB.
+// Command bsondeck serves the BsonDeck web GUI for MongoDB.
 package main
 
 import (
@@ -14,10 +14,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/quangpl/mongoview/internal/auth"
-	"github.com/quangpl/mongoview/internal/config"
-	"github.com/quangpl/mongoview/internal/explorer"
-	"github.com/quangpl/mongoview/internal/web"
+	"github.com/quangpl/bsondeck-mongodb-web-gui/internal/auth"
+	"github.com/quangpl/bsondeck-mongodb-web-gui/internal/config"
+	"github.com/quangpl/bsondeck-mongodb-web-gui/internal/explorer"
+	"github.com/quangpl/bsondeck-mongodb-web-gui/internal/web"
 )
 
 var version = "dev"
@@ -38,7 +38,7 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	store, err := auth.Open(filepath.Join(cfg.DataDir, "mongoview.db"))
+	store, err := auth.Open(filepath.Join(cfg.DataDir, "bsondeck.db"))
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
@@ -87,7 +87,7 @@ func run() error {
 	}
 	errc := make(chan error, 1)
 	go func() {
-		slog.Info("mongoview listening", "addr", cfg.Addr, "version", version, "data", cfg.DataDir)
+		slog.Info("bsondeck listening", "addr", cfg.Addr, "version", version, "data", cfg.DataDir)
 		errc <- hs.ListenAndServe()
 	}()
 
