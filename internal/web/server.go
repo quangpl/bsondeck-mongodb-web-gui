@@ -25,6 +25,7 @@ import (
 	"unicode/utf8"
 
 	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/topology"
 
 	"github.com/quangpl/mongoview/internal/auth"
 	"github.com/quangpl/mongoview/internal/explorer"
@@ -313,9 +314,9 @@ func (s *Server) requireConn(next http.Handler) http.Handler {
 			if errors.Is(err, context.Canceled) {
 				return
 			}
-			msg := connErrText(err, *c)
-			slog.Warn("connect failed", "conn", c.Name, "err", msg)
-			s.fail(w, r.WithContext(ctx), http.StatusBadGateway, "Could not connect to "+c.Name+": "+msg)
+			failed := "Could not connect to " + c.Name + ": "
+			s.fail(w, r.WithContext(ctx), http.StatusBadGateway, failed+connErrFor(u, err, *c))
+			auditFrom(r).Error = failed + connErrText(err, *c) // the audit log is administrator-only
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, expKey{}, ex)))
@@ -623,6 +624,8 @@ func (s *Server) serverError(w http.ResponseWriter, r *http.Request, err error) 
 	case mongo.IsTimeout(err):
 		slog.Warn("operation timed out", "method", r.Method, "path", r.URL.Path, "err", err)
 		s.fail(w, r, http.StatusGatewayTimeout, userMessage(err))
+	case isConnError(err):
+		s.fail(w, r, http.StatusBadGateway, userMessage(err))
 	case errors.As(err, &se):
 		slog.Warn("mongodb rejected request", "method", r.Method, "path", r.URL.Path, "err", err)
 		s.fail(w, r, http.StatusBadRequest, userMessage(err))
@@ -632,10 +635,24 @@ func (s *Server) serverError(w http.ResponseWriter, r *http.Request, err error) 
 	}
 }
 
+// isConnError reports whether err came from reaching or signing in to MongoDB rather than
+// from a reply to the request. Its text names server addresses.
+func isConnError(err error) bool {
+	var ce topology.ConnectionError
+	return mongo.IsNetworkError(err) || errors.As(err, &ce)
+}
+
 func userMessage(err error) string {
 	var ie *explorer.InputError
 	if errors.As(err, &ie) {
 		return ie.Msg
+	}
+	if isConnError(err) {
+		slog.Warn("mongodb connection failed", "err", err)
+		if mongo.IsTimeout(err) {
+			return "The operation timed out. Try a narrower filter or add an index."
+		}
+		return "The connection to MongoDB failed. Try again, or ask the administrator to check it."
 	}
 	var we mongo.WriteException
 	if errors.As(err, &we) {

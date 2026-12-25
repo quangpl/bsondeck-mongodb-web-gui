@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -40,7 +41,7 @@ func (s *Server) probeConn(ctx context.Context, u *auth.User, c auth.Connection)
 	defer cancel()
 	ex, err := s.pool.Get(gctx, c.ID, c.URI)
 	if err != nil {
-		card.Error = connErrText(err, c)
+		card.Error = connErrFor(u, err, c)
 		return card
 	}
 	ictx, cancel2 := context.WithTimeout(ctx, 2*time.Second)
@@ -54,7 +55,7 @@ func (s *Server) probeConn(ctx context.Context, u *auth.User, c auth.Connection)
 		}
 	case !errors.As(err, &se):
 		// A cached client whose server went away still returns from pool.Get; only a server reply proves reachability.
-		card.Error = connErrText(err, c)
+		card.Error = connErrFor(u, err, c)
 		return card
 	}
 	card.Reachable = true
@@ -202,6 +203,17 @@ func connReadForm(r *http.Request) *connFormData {
 
 func connIsUserError(err error) bool {
 	return errors.Is(err, auth.ErrInvalidName) || errors.Is(err, auth.ErrNameTaken) || errors.Is(err, auth.ErrInvalidURI)
+}
+
+// connErrFor is what u is shown when c cannot be reached. The driver's text names addresses,
+// DNS resolvers and local files, so only the administrator and the server log get it.
+func connErrFor(u *auth.User, err error, c auth.Connection) string {
+	detail := connErrText(err, c)
+	slog.Warn("connect failed", "conn", c.Name, "err", detail)
+	if !u.IsAdmin() {
+		return "Ask the administrator to check this connection."
+	}
+	return detail
 }
 
 // connErrText turns a driver error into a sentence that never contains the raw connection string.

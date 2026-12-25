@@ -97,6 +97,8 @@ When creating or editing a user, the admin ticks the groups the user belongs to.
 
 Deleting a group removes it from every user; deleting a connection removes its grants from every group.
 
+When a connection fails, only the admin sees the driver's error text (and it is written to the server log); other users are told to ask the admin.
+
 MongoView enforces these permissions itself and talks to each MongoDB server with the credentials in that connection's URI. That account therefore needs privileges covering everything you intend to expose through it — for example `root`, or `readWriteAnyDatabase` + `dbAdminAnyDatabase` + `clusterMonitor`.
 
 ## Logs
@@ -114,7 +116,7 @@ All application state — users, groups, sessions, connections, saved queries an
 
 ## Development
 
-Requirements: Go 1.26+, and Node.js (only to rebuild the stylesheet).
+Requirements: Go 1.26.12+, and Node.js (only to rebuild the stylesheet).
 
 The compiled stylesheet `internal/web/static/app.css` is committed and embedded into the binary, so `go build ./cmd/mongoview` works without Node. Rebuild it after changing templates or classes.
 

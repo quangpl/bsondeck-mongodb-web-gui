@@ -191,6 +191,9 @@ func docsUserErr(err error) (string, bool) {
 	}
 	var se mongo.ServerError
 	if errors.As(err, &se) {
+		if isConnError(err) { // the driver reports these as server errors too
+			return userMessage(err), true
+		}
 		return se.Error(), true
 	}
 	return "", false

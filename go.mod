@@ -1,6 +1,6 @@
 module github.com/quangpl/mongoview
 
-go 1.26.0
+go 1.26.12
 
 require (
 	go.mongodb.org/mongo-driver/v2 v2.9.2

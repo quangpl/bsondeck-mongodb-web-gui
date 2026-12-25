@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,8 +11,26 @@ import (
 	"strings"
 	"testing"
 
+	"go.mongodb.org/mongo-driver/v2/mongo"
+
 	"github.com/quangpl/mongoview/internal/auth"
 )
+
+func TestConnectionErrorsHideAddresses(t *testing.T) {
+	// The driver reports a lost connection as a CommandError, which also counts as a server reply.
+	err := mongo.CommandError{Message: "connection(10.1.2.3:27017[-4]) incomplete read", Labels: []string{"NetworkError"}}
+	docsMsg, _ := docsUserErr(err)
+	for _, msg := range []string{userMessage(err), docsMsg} {
+		if strings.Contains(msg, "10.1.2.3") || msg == "" {
+			t.Errorf("message = %q", msg)
+		}
+	}
+	c := auth.Connection{Name: "c", URI: "mongodb://db.internal"}
+	cause := errors.New("lookup db.internal on 10.0.0.2:53: no such host")
+	if msg := connErrFor(&auth.User{}, cause, c); strings.Contains(msg, "10.0.0.2") {
+		t.Errorf("non-admin message = %q", msg)
+	}
+}
 
 func TestConnHostsHidesCredentials(t *testing.T) {
 	for uri, want := range map[string]string{
